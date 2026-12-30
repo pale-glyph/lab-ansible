@@ -539,6 +539,8 @@ host, AWS resources, or workloads.
 
 ### OIDC metadata preview
 
+The K3s role does **not** implement issuer migration. Do not use its normal
+install, adoption or upgrade actions to change the issuer.
 `playbooks/oidc-publish.yml` currently implements **preview only**. It does
 not publish, invalidate caches, restore versions, or verify public HTTPS
 content. Do not treat it as completing the federation prerequisites.
