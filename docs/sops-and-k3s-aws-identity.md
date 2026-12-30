@@ -196,6 +196,11 @@ is deployed; they are not prerequisites for publishing metadata.
    authentication, RBAC and dependent components. Independently review and
    wait for token expiry and refresh before considering removal of any legacy
    issuer; rollback to the recorded configuration if validation fails.
+   The [pinned K3s release](https://github.com/k3s-io/k3s/blob/v1.37.4%2Bk3s1/pkg/daemons/control/server.go)
+   supplies both the cluster service issuer and `k3s` as default API
+   audiences; do not infer the effective audience set from the discovery
+   issuer alone. Verify the installed release and effective settings rather
+   than assuming these defaults apply to every host.
 3. Use a separate projected, short-lived `sts.amazonaws.com` token and verify
    locally its exact issuer, audience, subject, expiry and signature against
    the cluster's public JWKS. Confirm it is rejected as a Kubernetes API
