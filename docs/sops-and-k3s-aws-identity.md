@@ -230,11 +230,16 @@ plan.
 
 | Repository | Responsibility |
 | --- | --- |
-| `lab-ansible` | Human-reviewed host/K3s configuration, preserving the existing issuer and workloads; local SOPS conventions and operator runbooks. No AWS role, public endpoint, or unattended host change. |
-| `lab-terraform` | Approved KMS key/policy, IAM OIDC provider, tightly scoped role/trust policy, and independently hosted HTTPS discovery/JWKS origin if selected. No K3s workload mutation. |
+| `lab-ansible` | Human-reviewed issuer migration and public metadata publication, preserving existing workloads; local SOPS conventions and operator runbooks. No AWS trust or unattended host change. |
+| `lab-terraform` | Independent HTTPS origin and publisher policy (#47); separately approved KMS key/policy, IAM OIDC provider and tightly scoped role/trust (#37). No K3s workload mutation. |
 | `lab-kubernetes` | Approved Flux `kustomize-controller` service-account projection/configuration and workload SOPS decryption. No host configuration or broad AWS role. |
 
-Proposed order, each step separately reviewed and tested:
+Proposed order, each step separately reviewed and tested. Existing-host
+discovery and adoption (#11) remain prerequisites; the supported lifecycle
+profile must not be assumed to match the current host. The hosting resources
+in `lab-terraform` #47 do not themselves authorize publication or attach the
+publisher policy. Coordinate Flux bootstrap in `lab-ansible` #14 and workload
+identity consumption in `lab-kubernetes` separately.
 
 1. Agree on the precise issuer, audience, subject, AWS account/role, KMS key,
    independent hosting, recovery owner, and rollback plan. First establish
