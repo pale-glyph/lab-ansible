@@ -1,0 +1,8 @@
+---
+- name: Configuration entry point (not implemented)
+  hosts: lab
+  gather_facts: false
+  tasks:
+    - name: Stop until configuration is reviewed and implemented
+      ansible.builtin.fail:
+        msg: Host configuration is not implemented. Review discovery and an adoption plan first.

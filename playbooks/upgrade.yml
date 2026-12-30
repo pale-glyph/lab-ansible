@@ -1,0 +1,8 @@
+---
+- name: Upgrade entry point (not implemented)
+  hosts: lab
+  gather_facts: false
+  tasks:
+    - name: Stop until upgrades are reviewed and implemented
+      ansible.builtin.fail:
+        msg: Upgrades are not implemented. No host changes have been made.
