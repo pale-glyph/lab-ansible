@@ -288,13 +288,18 @@ known overrides and etcd, but are not a substitute for private review.
 Each run serializes against itself, requires an active K3s service, stops it,
 copies `server/db`, `server/cred`, `server/tls`, the matching token, config,
 unit and binary, checks SQLite `integrity_check`, and checks SHA-256 of every
-copied file before publishing the set. It attempts to restart K3s even when
-copying fails. It keeps seven completed local sets, deleting old ones only
+copied file before publishing the set. It requires the token to be a regular,
+root-owned, root-only file (not a symlink); other layouts need review. It
+flushes the verified files and directories, then publishes only after K3s
+starts successfully. It attempts to restart K3s even when copying fails. It
+keeps seven completed local sets, deleting old ones only
 after a verified new set and successful service start. The checksum manifest
 detects accidental corruption, not malicious tampering. Local sets are
 **plaintext**, root-only under `/var/backups/k3s-recovery`; use full-disk
 encryption as appropriate and restrict console/root access. Incomplete hidden
 staging directories after a crash require private investigation and cleanup.
+An unpublished verified staging set is also retained if K3s fails to restart;
+investigate before considering it for recovery.
 Do not publish, fetch into CI, or commit any backup.
 
 The operator must independently monitor `k3s-recovery-backup.service`, the
@@ -554,7 +559,7 @@ ansible-lint --offline
 for playbook in playbooks/*.yml; do ansible-playbook --syntax-check "$playbook"; done
 ```
 
-The isolated backup fixture tests can also be run locally with
+The isolated backup fixture tests run in CI and can also be run locally with
 `python3 -m unittest discover -s tests -v`. They mock service operations and
 do not replace a disposable-host restore drill.
 

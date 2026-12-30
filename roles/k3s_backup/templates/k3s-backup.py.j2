@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ SERVER = Path("/var/lib/rancher/k3s/server")
 CONFIG = Path("/etc/rancher/k3s/config.yaml")
 UNIT = Path("/etc/systemd/system/k3s.service")
 BINARY = Path("/usr/local/bin/k3s")
+REQUIRED_OWNER = 0
 EXPECTED = {
     CONFIG: "{{ k3s_paths.results[1].stat.checksum }}",
     UNIT: "{{ k3s_paths.results[4].stat.checksum }}",
@@ -36,6 +38,19 @@ def systemctl(*args):
         ["systemctl", *args], check=True, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True,
     ).stdout.strip()
+
+
+def sync_path(path):
+    with path.open("rb") as stream:
+        os.fsync(stream.fileno())
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def copy_tree(source, target):
@@ -84,12 +99,20 @@ def main():
         systemctl("is-active", "--quiet", "k3s.service")
         staging = Path(tempfile.mkdtemp(prefix=".pending-", dir=ROOT))
         stopped = False
+        ready = False
         try:
             stopped = True
             systemctl("stop", "k3s.service")
             for name in ("db", "cred", "tls"):
                 copy_tree(SERVER / name, staging / name)
-            shutil.copyfile(SERVER / "token", staging / "token")
+            token = SERVER / "token"
+            token_stat = token.lstat()
+            if (not stat.S_ISREG(token_stat.st_mode) or token_stat.st_uid != REQUIRED_OWNER or
+                    token_stat.st_mode & 0o077):
+                raise RuntimeError("unsupported server token")
+            shutil.copyfile(token, staging / "token")
+            if digest(token) != digest(staging / "token"):
+                raise RuntimeError("token copy failed verification")
             for source, name in ((CONFIG, "config.yaml"), (UNIT, "k3s.service"), (BINARY, "k3s")):
                 shutil.copyfile(source, staging / name)
                 if digest(staging / name) != EXPECTED[source]:
@@ -104,21 +127,31 @@ def main():
             )
             if any(digest(staging / name) != value for name, value in checksums.items()):
                 raise RuntimeError("backup verification failed")
-            name = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            staging.rename(ROOT / name)
+            for path in [*files, staging / "SHA256SUMS"]:
+                sync_path(path)
+            directories = [path for path in staging.rglob("*") if path.is_dir()]
+            for path in sorted(directories, key=lambda item: len(item.parts), reverse=True):
+                sync_directory(path)
+            sync_directory(staging)
+            sync_directory(ROOT)
+            ready = True
         finally:
             try:
                 if stopped:
                     systemctl("start", "k3s.service")
             finally:
-                if staging.exists():
+                if not ready and staging.exists():
                     shutil.rmtree(staging)
+        name = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        staging.rename(ROOT / name)
+        sync_directory(ROOT)
         snapshots = sorted(path for path in ROOT.iterdir() if path.is_dir() and
                            len(path.name) == 22 and path.name.endswith("Z") and
                            path.name[:8].isdigit() and path.name[8] == "T" and
                            path.name[9:21].isdigit())
         for path in snapshots[:-7]:
             shutil.rmtree(path)
+        sync_directory(ROOT)
 
 
 if __name__ == "__main__":

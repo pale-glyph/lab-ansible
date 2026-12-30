@@ -1,4 +1,5 @@
 import hashlib
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -23,6 +24,7 @@ class BackupTest(unittest.TestCase):
             db.execute("INSERT INTO example VALUES ('fixture')")
         for name in ("token", "cred/key", "tls/cert"):
             (self.server / name).write_text("fixture")
+        (self.server / "token").chmod(0o600)
         self.paths = [base / name for name in ("config", "unit", "binary")]
         for path in self.paths:
             path.write_text("fixture")
@@ -36,6 +38,7 @@ class BackupTest(unittest.TestCase):
         self.program.update(
             ROOT=self.root, SERVER=self.server,
             CONFIG=self.paths[0], UNIT=self.paths[1], BINARY=self.paths[2],
+            REQUIRED_OWNER=os.geteuid(),
             EXPECTED={path: hashlib.sha256(path.read_bytes()).hexdigest() for path in self.paths},
             systemctl=self.systemctl,
         )
@@ -80,6 +83,28 @@ class BackupTest(unittest.TestCase):
     def test_symlinked_source_is_refused_and_service_restarted(self):
         (self.server / "cred/key").unlink()
         (self.server / "cred/key").symlink_to(self.paths[0])
+        with self.assertRaises(RuntimeError):
+            self.program["main"]()
+        self.assertEqual(self.calls[-1], ("start", "k3s.service"))
+        self.assertEqual(self.snapshots(), [])
+
+    def test_restart_failure_keeps_only_an_unpublished_staging_set(self):
+        original = self.program["systemctl"]
+
+        def fail_start(*args):
+            if args[0] == "start":
+                raise RuntimeError("start failed")
+            return original(*args)
+
+        self.program["systemctl"] = fail_start
+        with self.assertRaises(RuntimeError):
+            self.program["main"]()
+        self.assertEqual(len(self.snapshots()), 1)
+        self.assertTrue(self.snapshots()[0].name.startswith(".pending-"))
+
+    def test_symlinked_token_is_refused(self):
+        (self.server / "token").unlink()
+        (self.server / "token").symlink_to(self.paths[0])
         with self.assertRaises(RuntimeError):
             self.program["main"]()
         self.assertEqual(self.calls[-1], ("start", "k3s.service"))
