@@ -1,0 +1,26 @@
+---
+- name: Configure reviewed K3s backups
+  hosts: lab
+  gather_facts: false
+  become: true
+  vars:
+    k3s_backup_enabled: false
+  tasks:
+    - name: Validate and configure the supported SQLite profile
+      when: k3s_backup_enabled | bool
+      block:
+        - name: Require explicit backup review and adoption mode
+          ansible.builtin.assert:
+            that:
+              - not ansible_check_mode
+              - k3s_backup_review_confirmed | default(false) | bool
+              - k3s_action == 'adopt'
+            fail_msg: Review the backup runbook and select the read-only K3s adoption preflight.
+
+        - name: Validate the existing K3s profile
+          ansible.builtin.include_role:
+            name: k3s
+
+        - name: Configure the backup timer
+          ansible.builtin.include_role:
+            name: k3s_backup
