@@ -1,0 +1,79 @@
+---
+- name: Create K3s configuration directory
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: not k3s_existing
+
+- name: Create initial K3s configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  when: not k3s_existing
+
+- name: Create initial K3s systemd unit
+  ansible.builtin.template:
+    src: k3s.service.j2
+    dest: /etc/systemd/system/k3s.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: not k3s_existing
+
+- name: Download the pinned and verified K3s binary
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode
+      }}/{{ k3s_binary_asset[ansible_facts.architecture] }}
+    dest: /usr/local/bin/k3s
+    checksum: "sha256:{{ k3s_binary_sha256[ansible_facts.architecture] }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: k3s_download
+
+- name: Start K3s or restart after binary replacement
+  ansible.builtin.systemd_service:
+    name: k3s
+    daemon_reload: "{{ not k3s_existing }}"
+    enabled: true
+    state: "{{ 'restarted' if k3s_existing and k3s_download.changed else 'started' }}"
+
+- name: Verify K3s API readiness
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, get, --raw=/readyz]
+  register: k3s_readiness
+  changed_when: false
+  retries: 30
+  delay: 10
+  until: k3s_readiness.rc == 0
+
+- name: Verify the single node is registered and ready
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, get, nodes, -o, json]
+  register: k3s_post_nodes
+  changed_when: false
+  no_log: true
+  retries: 30
+  delay: 10
+  until: >-
+    k3s_post_nodes.rc == 0 and
+    ((k3s_post_nodes.stdout | from_json)['items'] | length == 1) and
+    ((k3s_post_nodes.stdout | from_json)['items'][0].metadata.name == k3s_node_name) and
+    ((k3s_post_nodes.stdout | from_json)['items'][0].status.conditions |
+     selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length == 1)
+
+- name: Verify Secret encryption after startup
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, secrets-encrypt, status, --server, "https://{{ k3s_node_ip }}:6443"]
+  register: k3s_post_encryption
+  changed_when: false
+  no_log: true
+  failed_when: >-
+    k3s_post_encryption.rc != 0 or 'Encryption Status: Enabled' not in k3s_post_encryption.stdout
