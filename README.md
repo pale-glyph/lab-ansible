@@ -82,6 +82,11 @@ representative host, then explicit approval for each production phase.
 Record rollback steps, backup locations, recovery access, and a maintenance
 window before any approved mutation. Never assume a rollback is automatic.
 
+See [SOPS and K3s-to-AWS workload identity](docs/sops-and-k3s-aws-identity.md)
+for the design-only local secret-handling conventions and proposed Flux
+federation evaluation. It does not authorize changes to the existing issuer,
+host, AWS resources, or workloads.
+
 Once implementations exist, review changes locally first:
 
 ```sh
