@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+import contextlib
+import datetime
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path("/var/backups/k3s-recovery")
+SERVER = Path("/var/lib/rancher/k3s/server")
+CONFIG = Path("/etc/rancher/k3s/config.yaml")
+UNIT = Path("/etc/systemd/system/k3s.service")
+BINARY = Path("/usr/local/bin/k3s")
+REQUIRED_OWNER = 0
+EXPECTED = {
+    CONFIG: "{{ k3s_paths.results[1].stat.checksum }}",
+    UNIT: "{{ k3s_paths.results[4].stat.checksum }}",
+    BINARY: "{{ k3s_paths.results[0].stat.checksum }}",
+}
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        checksum = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+        return checksum.hexdigest()
+
+
+def systemctl(*args):
+    return subprocess.run(
+        ["systemctl", *args], check=True, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True,
+    ).stdout.strip()
+
+
+def sync_path(path):
+    with path.open("rb") as stream:
+        os.fsync(stream.fileno())
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def copy_tree(source, target):
+    if source.is_symlink() or not source.is_dir():
+        raise RuntimeError("unsupported backup source")
+    for base, directories, files in os.walk(source, followlinks=False):
+        for name in directories + files:
+            path = Path(base) / name
+            if ("\n" in name or "\\" in name or path.is_symlink() or
+                    (not path.is_dir() and not path.is_file())):
+                raise RuntimeError("unsupported backup source")
+    shutil.copytree(source, target)
+    for path in [target, *target.rglob("*")]:
+        path.chmod(0o700 if path.is_dir() else 0o600)
+
+
+def main():
+    os.umask(0o077)
+    with (ROOT / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if any(digest(path) != expected for path, expected in EXPECTED.items()):
+            raise RuntimeError("profile changed")
+        for path in (
+            Path("/etc/rancher/k3s/config.yaml.d"),
+            Path("/etc/rancher/k3s/registries.yaml"),
+            Path("/etc/systemd/system/k3s.service.d"),
+            Path("/etc/systemd/system/k3s.service.env"),
+            SERVER / "db/etcd",
+            Path("/var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl"),
+            Path("/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl"),
+        ):
+            if path.exists() or path.is_symlink():
+                raise RuntimeError("unsupported profile")
+        if systemctl("show", "k3s.service", "--value", "--property=DropInPaths"):
+            raise RuntimeError("service overrides found")
+        if systemctl("show", "k3s.service", "--value", "--property=FragmentPath") != str(UNIT):
+            raise RuntimeError("unexpected service unit")
+        if systemctl("show", "k3s.service", "--value", "--property=NeedDaemonReload") != "no":
+            raise RuntimeError("service manager is out of date")
+        if systemctl("show", "k3s.service", "--value", "--property=Environment"):
+            raise RuntimeError("unexpected service environment")
+        if any(line.startswith("K3S_") for line in systemctl("show-environment").splitlines()):
+            raise RuntimeError("unexpected manager environment")
+        if systemctl("show", "k3s-agent.service", "--value", "--property=LoadState") != "not-found":
+            raise RuntimeError("agent service found")
+        systemctl("is-active", "--quiet", "k3s.service")
+        staging = Path(tempfile.mkdtemp(prefix=".pending-", dir=ROOT))
+        stopped = False
+        ready = False
+        try:
+            stopped = True
+            systemctl("stop", "k3s.service")
+            for name in ("db", "cred", "tls"):
+                copy_tree(SERVER / name, staging / name)
+            token = SERVER / "token"
+            token_stat = token.lstat()
+            if (not stat.S_ISREG(token_stat.st_mode) or token_stat.st_uid != REQUIRED_OWNER or
+                    token_stat.st_mode & 0o077):
+                raise RuntimeError("unsupported server token")
+            shutil.copyfile(token, staging / "token")
+            if digest(token) != digest(staging / "token"):
+                raise RuntimeError("token copy failed verification")
+            for source, name in ((CONFIG, "config.yaml"), (UNIT, "k3s.service"), (BINARY, "k3s")):
+                shutil.copyfile(source, staging / name)
+                if digest(staging / name) != EXPECTED[source]:
+                    raise RuntimeError("profile changed during backup")
+            with contextlib.closing(sqlite3.connect(f"file:{staging / 'db/state.db'}?mode=ro", uri=True)) as db:
+                if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise RuntimeError("SQLite integrity check failed")
+            files = sorted(path for path in staging.rglob("*") if path.is_file())
+            checksums = {str(path.relative_to(staging)): digest(path) for path in files}
+            (staging / "SHA256SUMS").write_text(
+                "".join(f"{value}  {name}\n" for name, value in checksums.items())
+            )
+            if any(digest(staging / name) != value for name, value in checksums.items()):
+                raise RuntimeError("backup verification failed")
+            for path in [*files, staging / "SHA256SUMS"]:
+                sync_path(path)
+            directories = [path for path in staging.rglob("*") if path.is_dir()]
+            for path in sorted(directories, key=lambda item: len(item.parts), reverse=True):
+                sync_directory(path)
+            sync_directory(staging)
+            sync_directory(ROOT)
+            ready = True
+        finally:
+            try:
+                if stopped:
+                    systemctl("start", "k3s.service")
+            finally:
+                if not ready and staging.exists():
+                    shutil.rmtree(staging)
+        name = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        staging.rename(ROOT / name)
+        sync_directory(ROOT)
+        snapshots = sorted(path for path in ROOT.iterdir() if path.is_dir() and
+                           len(path.name) == 22 and path.name.endswith("Z") and
+                           path.name[:8].isdigit() and path.name[8] == "T" and
+                           path.name[9:21].isdigit())
+        for path in snapshots[:-7]:
+            shutil.rmtree(path)
+        sync_directory(ROOT)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        print("K3s backup failed; investigate locally and verify K3s service health.", file=sys.stderr)
+        sys.exit(1)

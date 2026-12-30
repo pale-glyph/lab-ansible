@@ -43,7 +43,8 @@
         path: "{{ item }}"
         follow: false
         checksum_algorithm: sha256
-        get_checksum: "{{ item == '/usr/local/bin/k3s' }}"
+        get_checksum: >-
+          {{ item in ['/usr/local/bin/k3s', '/etc/rancher/k3s/config.yaml', '/etc/systemd/system/k3s.service'] }}
       loop:
         - /usr/local/bin/k3s
         - /etc/rancher/k3s/config.yaml

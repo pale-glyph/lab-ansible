@@ -31,3 +31,5 @@ jobs:
           for playbook in playbooks/*.yml; do
             ansible-playbook --syntax-check "$playbook"
           done
+      - name: Test backup logic with local fixtures
+        run: python -m unittest discover -s tests -v

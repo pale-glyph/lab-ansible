@@ -1,0 +1,7 @@
+[Unit]
+Description=Create a local K3s SQLite recovery backup
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/k3s-recovery-backup
