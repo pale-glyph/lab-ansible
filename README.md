@@ -26,28 +26,10 @@ python -m pip install -r requirements.txt
 ansible-galaxy collection install -r requirements.yml
 ```
 
-The committed inventory uses a documentation-only address and a placeholder
-user. Keep real connection details in an ignored `inventories/lab/hosts.local.yml`
-or a separate inventory outside the repository. For example:
-
-```yaml
-all:
-  children:
-    lab:
-      hosts:
-        vps:
-          ansible_host: YOUR_HOST
-          ansible_user: YOUR_SSH_USER
-```
-
-Pass `-i inventories/lab/hosts.local.yml` instead of the default inventory.
-Use a local SSH key or agent (`ssh-add`); never put keys or credentials in
-inventory. Verify the server's SSH host-key fingerprint through a trusted
-out-of-band channel, then add the verified key to your local `known_hosts`.
-Host-key checking stays enabled. Use a dedicated, minimally privileged SSH
-account. Discovery does not escalate by default; only use `--become` if
-needed and authorized, with narrowly scoped sudo permissions. Some firewall
-information may be unavailable without escalation.
+The default inventory targets localhost using Ansible's local connection.
+Run playbooks directly on the intended machine as a minimally privileged user.
+Discovery runs without escalation by default. Use `--become` only when
+authorized and needed for restricted information such as firewall details.
 
 ## Discover before adoption
 
@@ -55,22 +37,21 @@ Only the human operator may explicitly run discovery against the VPS, after
 review and approval. Nothing in CI connects to it:
 
 ```sh
-ansible-playbook -i inventories/lab/hosts.local.yml playbooks/discovery.yml
+ansible-playbook playbooks/discovery.yml
 ```
 
-Discovery uses SSH and read-only commands rather than Ansible's remote Python
-modules, which normally create remote temporary files. It reports OS/kernel,
+Discovery runs read-only shell commands locally. It reports OS/kernel,
 selected package and binary versions, service states, presence (not contents)
 of common Docker/K3s configuration files, firewall rule counts, and filesystem
 and memory capacity. Missing or inaccessible information is not proof of
 absence. It does not read kubeconfigs, tokens, environment files, Docker/K3s
 configuration contents, firewall rule contents, or workload data. It does not
 enumerate all packages or services. Results appear in your local terminal;
-do not run with SSH/Ansible debug logging, public CI, or a public callback
+do not run with Ansible debug logging, public CI, or a public callback
 plugin. Treat even this summary as sensitive, review it before sharing, and
-never commit discovery output. An SSH login, shell startup, OS auditing, or
+never commit discovery output. Shell startup, OS auditing, or
 filesystem access-time updates may still have incidental effects outside
-Ansible's control; review host policy before connecting.
+Ansible's control; review host policy before running discovery.
 
 ## Changes and review
 
@@ -90,7 +71,7 @@ host, AWS resources, or workloads.
 Once implementations exist, review changes locally first:
 
 ```sh
-ansible-playbook -i inventories/lab/hosts.local.yml playbooks/configure.yml --check --diff
+ansible-playbook playbooks/configure.yml --check --diff
 ```
 
 Check and diff mode are not a safety guarantee: modules can have incomplete
