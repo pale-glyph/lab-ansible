@@ -1,0 +1,125 @@
+# Host adoption
+
+## Discover before adoption
+
+Only the human operator may explicitly run discovery against the VPS, after
+review and approval. Nothing in CI connects to it:
+
+```sh
+ansible-playbook playbooks/discovery.yml
+```
+
+Discovery runs read-only shell commands locally. It reports OS/kernel,
+selected package and binary versions, service states, presence (not contents)
+of common Docker/K3s configuration files, firewall rule counts, and filesystem
+and memory capacity. Missing or inaccessible information is not proof of
+absence. It does not read kubeconfigs, tokens, environment files, Docker/K3s
+configuration contents, firewall rule contents, or workload data. It does not
+enumerate all packages or services. Results appear in your local terminal;
+do not run with Ansible debug logging, public CI, or a public callback
+plugin. Treat even this summary as sensitive, review it before sharing, and
+never commit discovery output. Shell startup, OS auditing, or
+filesystem access-time updates may still have incidental effects outside
+Ansible's control; review host policy before running discovery.
+
+## Existing-host adoption and clean-host bootstrap
+
+Do not treat the first successful play as permission to make every change.
+For the existing VPS, use small reviewed stages:
+
+1. Follow the discovery procedure above and privately record OS/release,
+   actual SSH daemon port and access method, admin account/key recovery,
+   active firewall manager and zone, existing service allowances, Docker
+   networking, and K3s roles/network backend/required ports. Discovery is
+   incomplete when permissions prevent inspection; resolve gaps manually.
+2. Test the exact role variables and recovery steps on a disposable host with
+   the same supported OS release and representative Docker/K3s networking.
+   Keep an independent console/provider recovery session available.
+3. Keep private host-specific values in the ignored extra-vars file
+   `inventories/lab/host-config.local.yml`, not in tracked inventory. For
+   example, the vars file can include:
+
+   ```yaml
+   linux_baseline_admin_users:
+     - name: operator
+       ssh_public_key: "ssh-ed25519 ..."
+   ```
+
+   Use a real public key locally and never commit host details. Review all
+   variables privately.
+4. Apply only the baseline first, after recording backups and a maintenance
+   window:
+
+   ```sh
+   ansible-playbook playbooks/configure.yml \
+     -e @inventories/lab/host-config.local.yml \
+     -e lab_configuration_confirmed=true --check --diff
+   ansible-playbook playbooks/configure.yml \
+     -e @inventories/lab/host-config.local.yml \
+     -e lab_configuration_confirmed=true
+   ```
+
+   Check mode is only a preview; it cannot prove the behavior of service,
+   package, SSH, or firewall changes. The administrator authorized-key task is
+   skipped in check mode so a not-yet-created account does not cause a false
+   failure; the proposed key is therefore not previewed. SSH check mode cannot
+   validate the not-yet-written proposed drop-in; the role skips reload and
+   connection verification in check mode. `lab_configuration_confirmed=true`
+   is a deliberate mutation gate, not a substitute for review.
+5. To stage SSH separately, first verify key-based access as the current
+   non-root operator. In the private vars set
+   `safe_host_hardening_ssh_manage: true` and
+   `safe_host_hardening_ssh_access_verified: true`; only set
+   `safe_host_hardening_sshd_disable_password_authentication` or
+   `safe_host_hardening_sshd_disable_root_login` after independently
+   confirming replacement access. Run in a maintenance window with console
+   access. The role tests the current Ansible connection after reload but
+   with localhost this cannot establish SSH reachability. Verify a fresh SSH login independently and retain console recovery.
+6. Only stage firewall management after reviewing every existing allowance
+   and confirming Docker/K3s requirements. In private vars, set
+   `safe_host_hardening_firewall_manage: true`, each of
+   `safe_host_hardening_firewall_manager_audit_confirmed`,
+   `safe_host_hardening_firewall_existing_rules_reviewed`,
+   `safe_host_hardening_firewall_docker_k3s_reviewed`, and
+   `safe_host_hardening_firewall_recovery_access_confirmed` to true; set
+   `safe_host_hardening_firewall_zone` to an already active zone and enumerate
+   all required ports in `safe_host_hardening_firewall_service_ports` and
+   `safe_host_hardening_firewall_k3s_ports`.
+   Include the actual operator SSH port. Re-run check mode, then apply in a
+   maintenance window while keeping console/provider access available.
+
+For a **clean host**, first provision a supported OS and establish a verified
+non-root SSH account/key, Python/Ansible connectivity, console recovery, and
+any required firewall manager by a separately reviewed human bootstrap
+procedure. This repository's `playbooks/bootstrap.yml` remains intentionally
+unimplemented: the baseline role does not provision a host, install a
+firewall manager, or make assumptions about cloud-init, networking, or K3s.
+Run discovery and use the same staged configuration process only after that
+foundation is verified.
+
+Before any approved mutation, record rollback steps, backup locations,
+recovery access, and a maintenance window. For SSH, use the console to restore
+the previous `sshd_config.d` file from the backup created by the template task
+(or remove only the newly created role-owned drop-in if none existed), run
+`sshd -t`, and reload SSH. For firewalld, use the console to restore the
+recorded zone target and any changed intended permits; do not flush the
+ruleset. Package/service changes require their own reviewed rollback and are
+not automatically undone. Never assume rollback is automatic.
+
+See [SOPS and K3s-to-AWS workload identity](sops-and-k3s-aws-identity.md)
+for local secret-handling conventions, migration drills and the Flux
+federation design. It does not authorize changes to the existing issuer,
+host, AWS resources, or workloads.
+
+Review configuration changes locally first:
+
+```sh
+ansible-playbook playbooks/configure.yml -e @inventories/lab/host-config.local.yml \
+  -e lab_configuration_confirmed=true --check --diff
+```
+
+Check and diff mode are not a safety guarantee: modules can have incomplete
+check-mode support, commands can have side effects, and diffs can expose
+secrets. Review output privately. Discovery is not executed in check mode;
+run it normally only after approval. Test actual behavior and recovery on
+isolated disposable hosts before asking for approval to touch the VPS.
