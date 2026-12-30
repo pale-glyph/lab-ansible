@@ -533,9 +533,41 @@ ruleset. Package/service changes require their own reviewed rollback and are
 not automatically undone. Never assume rollback is automatic.
 
 See [SOPS and K3s-to-AWS workload identity](docs/sops-and-k3s-aws-identity.md)
-for the design-only local secret-handling conventions and proposed Flux
-federation evaluation. It does not authorize changes to the existing issuer,
+for local secret-handling conventions, migration drills and the Flux
+federation design. It does not authorize changes to the existing issuer,
 host, AWS resources, or workloads.
+
+### OIDC metadata preview
+
+`playbooks/oidc-publish.yml` currently implements **preview only**. It does
+not publish, invalidate caches, restore versions, or verify public HTTPS
+content. Do not treat it as completing the federation prerequisites.
+An authorized human can use it after issuer migration on a supported cluster,
+with local `k3s kubectl` access, a trusted K3s kubeconfig, `ip`, and a
+certificate valid for the reviewed, locally assigned RFC1918 node address.
+It fetches discovery and JWKS locally and fails closed unless their exact
+SHA-256 hashes match independently verified, known-good documents. It accepts
+only the reviewed RSA/RS256 discovery and public-key schema; other valid
+cluster configurations require separate review rather than bypassing checks.
+
+Privately validate the known-good documents and their correspondence to the
+intended cluster and signing identity first; merely hashing an unverified
+response does not establish trust. Record their hashes with `sha256sum` on the
+protected copies. In a vars file **outside Git**, set
+`oidc_publish_enabled: true`, `oidc_publish_local_ipv4`, and
+`oidc_publish_expected_discovery_sha256` and
+`oidc_publish_expected_jwks_sha256` to the reviewed values. Then, only after
+approval and isolated testing, run:
+
+```sh
+ansible-playbook playbooks/oidc-publish.yml -e @/secure/private-vars.yml
+```
+
+The role does not print documents or credentials. Keep private inventory,
+kubeconfigs, trust documents and operator records out of Git and CI. A
+successful preview is not permission to publish, restart K3s, or enable AWS
+trust. Follow the separate recovery and testing guidance in the identity
+design.
 
 Review configuration changes locally first:
 
