@@ -1,6 +1,6 @@
 # SOPS and K3s-to-AWS workload identity design
 
-**Status: design only; no issuer, host, IAM, or workload changes are approved.**
+**Status: human-operated design; no issuer, host, IAM, or workload changes are approved.**
 
 This design covers two separate uses of SOPS:
 
@@ -174,15 +174,77 @@ Key rotation and recovery need a K3s-specific runbook before federation:
    If safe overlap, recovery, or AWS refresh behavior cannot be demonstrated,
    do not enable federation.
 
+### Required isolated migration and recovery drills
+
+Before a production proposal, use a disposable, representative K3s version and
+configuration and a separate test origin. Record results without recording
+tokens, kubeconfigs, private keys or live discovery output in Git or CI logs.
+AWS role assumption and decryption are deferred until separately approved trust
+is deployed; they are not prerequisites for publishing metadata.
+
+1. Privately inventory the effective API server flags, K3s version, issuers,
+   API audiences, JWKS URI, signing and verification key configuration, and
+   consumers of service-account tokens. Verify flag support for that installed
+   version and compare the private API discovery and key IDs with the
+   independently trusted cluster. Inspect claims and verify signatures locally
+   without printing tokens. Never export signing private keys for publication.
+2. Verify an existing API-audience token and its intended RBAC before migration.
+   In a maintenance window with a tested backup and console recovery, configure
+   the public issuer first for issuance and retain every existing issuer for
+   validation, preserving all internal API audiences. Never add
+   `sts.amazonaws.com` to API audiences. Verify old and newly issued tokens,
+   authentication, RBAC and dependent components. Independently review and
+   wait for token expiry and refresh before considering removal of any legacy
+   issuer; rollback to the recorded configuration if validation fails.
+   The [pinned K3s release](https://github.com/k3s-io/k3s/blob/v1.37.4%2Bk3s1/pkg/daemons/control/server.go)
+   supplies both the cluster service issuer and `k3s` as default API
+   audiences; do not infer the effective audience set from the discovery
+   issuer alone. Verify the installed release and effective settings rather
+   than assuming these defaults apply to every host.
+3. Use a separate projected, short-lived `sts.amazonaws.com` token and verify
+   locally its exact issuer, audience, subject, expiry and signature against
+   the cluster's public JWKS. Confirm it is rejected as a Kubernetes API
+   credential, and that a token with an unrelated audience is also rejected.
+   Exercise token refresh and existing workload behavior without exposing the
+   token in command arguments, process listings or logs.
+4. On the separate origin, test initial keys-before-discovery publication,
+   repeat publication without changes, a failed write, a stale cache and
+   restoration of known-good object versions. Fetch both documents over HTTPS
+   independently and compare their hashes and issuer/JWKS correspondence with
+   the approved private API snapshot. If verification fails, stop and recover;
+   never treat a successful upload as proof of public integrity.
+5. Test a supported signer transition with old and new public keys overlapping
+   for at least the maximum token lifetime and all observed relying-party cache
+   and refresh intervals. Measure CloudFront caching and separately validate
+   STS refresh once test trust is approved; a CloudFront invalidation cannot
+   force STS or other relying parties to refresh. Remove an old key only after
+   independent approval and demonstrated compatibility. Alert on unexpected
+   key IDs, document hashes, issuer changes, endpoint failures and denied
+   federation. For suspected compromise, revoke dependent role trust first;
+   restoring an old document does not revoke already issued credentials.
+
+Retain the reviewed configuration and known-good document hashes and S3
+version IDs in a protected operator record outside Git. Recovery is an
+explicit human operation: restore the verified matching versions, refresh the
+authorized CloudFront cache if required, independently verify HTTPS content,
+and investigate before re-enabling trust. S3 version retention is not a
+substitute for a tested independent backup or a cluster signing-key recovery
+plan.
+
 ## Ownership and bootstrap order
 
 | Repository | Responsibility |
 | --- | --- |
-| `lab-ansible` | Human-reviewed host/K3s configuration, preserving the existing issuer and workloads; local SOPS conventions and operator runbooks. No AWS role, public endpoint, or unattended host change. |
-| `lab-terraform` | Approved KMS key/policy, IAM OIDC provider, tightly scoped role/trust policy, and independently hosted HTTPS discovery/JWKS origin if selected. No K3s workload mutation. |
+| `lab-ansible` | Human-reviewed issuer migration and public metadata publication, preserving existing workloads; local SOPS conventions and operator runbooks. No AWS trust or unattended host change. |
+| `lab-terraform` | Independent HTTPS origin and publisher policy (#47); separately approved KMS key/policy, IAM OIDC provider and tightly scoped role/trust (#37). No K3s workload mutation. |
 | `lab-kubernetes` | Approved Flux `kustomize-controller` service-account projection/configuration and workload SOPS decryption. No host configuration or broad AWS role. |
 
-Proposed order, each step separately reviewed and tested:
+Proposed order, each step separately reviewed and tested. Existing-host
+discovery and adoption (#11) remain prerequisites; the supported lifecycle
+profile must not be assumed to match the current host. The hosting resources
+in `lab-terraform` #47 do not themselves authorize publication or attach the
+publisher policy. Coordinate Flux bootstrap in `lab-ansible` #14 and workload
+identity consumption in `lab-kubernetes` separately.
 
 1. Agree on the precise issuer, audience, subject, AWS account/role, KMS key,
    independent hosting, recovery owner, and rollback plan. First establish
