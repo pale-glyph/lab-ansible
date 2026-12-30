@@ -1,0 +1,9 @@
+---
+- name: Review and adopt an existing K3s installation
+  hosts: lab
+  gather_facts: false
+  become: true
+  vars:
+    k3s_action: adopt
+  roles:
+    - k3s

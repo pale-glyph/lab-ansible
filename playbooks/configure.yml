@@ -3,13 +3,11 @@
   hosts: lab
   gather_facts: false
   become: true
-  vars:
-    lab_configuration_confirmed: false
   pre_tasks:
     - name: Require explicit approval before host configuration
       ansible.builtin.assert:
         that:
-          - lab_configuration_confirmed | bool
+          - lab_configuration_confirmed | default(false) | bool
         fail_msg: >-
           Configuration is disabled by default. Review discovery, the change
           plan, recovery access, and maintenance window, then explicitly set

@@ -1,0 +1,5 @@
+---
+linux_baseline_manage_packages: true
+safe_host_hardening_ssh_manage: false
+safe_host_hardening_firewall_manage: false
+k3s_backup_enabled: false

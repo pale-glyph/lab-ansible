@@ -33,31 +33,60 @@ authorized and needed for restricted information such as firewall details.
 
 ## Inventory and overrides
 
-The `lab` group in [hosts.yml](inventories/lab/hosts.yml) contains only
-`localhost`. Verify the target with `ansible-inventory --graph` before running
-a play. Several plays use sudo locally. Keep role defaults reusable.
-For persistent machine settings create `inventories/lab/host_vars/localhost.local.yml`
-(ignored by Git and automatically loaded). For one operation pass
-`-e @inventories/lab/host-config.local.yml` explicitly. Extra vars override
-host settings and play vars. Keep credentials outside Git and protect local
-files with mode 0600. [SOPS integration](docs/sops-and-k3s-aws-identity.md)
-is design work.
+The canonical inventory is [inventories/hosts.yml](inventories/hosts.yml);
+`lab` contains only the safe `localhost` fixture. Desired group settings live
+in `inventories/group_vars/lab.yml`, and the fixture's local connection is in
+`inventories/host_vars/localhost.yml`. Verify the selected target with
+`ansible-inventory --graph` and `ansible-playbook ... --list-hosts` before any
+operation. The previous `inventories/lab/hosts.yml` remains available for
+existing commands.
+
+For private host selection, create an ignored `inventories/hosts.local.yml`
+and pass it with `-i`; keep persistent host settings in ignored files such as
+`inventories/host_vars/<host>.local.yml` or
+`inventories/group_vars/lab.local.yml`. One-off variables can be provided with
+`-e @/secure/private-vars.yml`. These files are ignored by Git; verify their
+permissions and protect credentials with an approved secret mechanism (for
+example SOPS), never plain public inventory. Extra vars override inventory.
+Operation approvals are not persistent host settings: provide them explicitly
+for each reviewed run.
 
 ## Choose an operation
 
-The baseline accepts Debian 12/13 and Ubuntu 22.04/24.04. The [K3s profile](docs/architecture.md)
+Debian 12 is the initial disposable-test target. The baseline retains support
+for Debian 13 and Ubuntu 22.04/24.04; the [K3s profile](docs/architecture.md)
 requires a single systemd server, SQLite and private IPv4. Verify the existing
 host independently before assuming compatibility. Rehearse changes and recovery
 on a disposable host first. Production operations require explicit human approval.
 
-| Playbook under `playbooks/` | Scope and procedure |
+`playbooks/site.yml` is the operation selector. Always provide exactly one
+`site_operation`; it does not select an operation by default:
+
+| `site_operation` | Behavior |
 | --- | --- |
-| `discovery.yml` | Start with [read-only discovery and staged adoption](docs/adoption.md). Keep findings private. |
-| `configure.yml` | [Linux baseline and optional hardening](docs/configuration.md). Review access and firewall rollback in the adoption guide first. |
-| `k3s.yml` | Disabled by default. Review [configuration and Secrets migration](docs/configuration.md#access-and-preflight) and [upgrade and rollback](docs/upgrade.md). |
-| `k3s-backup.yml` | [Local backup and manual recovery drills](docs/backup.md). Off-host recovery requires separate operator work. |
-| `oidc-publish.yml` | [Metadata preview](docs/sops-and-k3s-aws-identity.md#oidc-metadata-preview) requires prior issuer migration. Migration and publication are unimplemented. |
-| `bootstrap.yml`, `upgrade.yml` | Both stop with an error. [Flux bootstrap](docs/flux.md) is also pending. |
+| `configure` | Existing [Linux baseline and optional hardening](docs/configuration.md); requires explicit `lab_configuration_confirmed=true`. |
+| `discover` | [Read-only discovery and staged adoption](docs/adoption.md). Keep findings private. |
+| `adopt` | Read-only compatibility audit of an existing K3s installation; see [K3s configuration](docs/configuration.md#access-and-preflight). |
+| `upgrade` | Reviewed K3s upgrade only; see [upgrade and recovery](docs/upgrade.md). |
+| `backup` | [Local backup and manual recovery drills](docs/backup.md). Off-host recovery requires separate operator work. |
+| `oidc_preview` | [Trusted local metadata preview](docs/sops-and-k3s-aws-identity.md#oidc-metadata-preview), not publication. |
+| `converge` | Intentionally fails before changes: the preflight, firewall and Flux components required for complete convergence are not implemented. |
+| `oidc_publish`, `aws_publish` | Intentionally fail before changes. OIDC publication is unimplemented; AWS publication is independently authorized and is not a host operation. |
+
+For example, after review and with an explicit target:
+
+```sh
+ansible-playbook -i inventories/hosts.yml playbooks/site.yml \
+  -e site_operation=discover --list-hosts
+ansible-playbook -i inventories/hosts.yml playbooks/site.yml \
+  -e site_operation=configure \
+  -e lab_configuration_confirmed=true
+```
+
+The direct playbooks remain as a migration path; `bootstrap.yml` remains
+intentionally fail-closed because fresh-host provisioning is not implemented.
+See the [migration notes](docs/architecture.md#migration-and-implementation-dependencies).
+Flux bootstrap is pending; see [Flux](docs/flux.md).
 
 ## Validation and PR trust
 
