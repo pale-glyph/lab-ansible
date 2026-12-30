@@ -15,6 +15,10 @@ variables are set.
 
 ## Baseline role scope
 
+The `preflight` role gathers minimum facts and rejects unsupported platforms
+before configuration. Debian 12 is the initial disposable-test target;
+Debian 13 and Ubuntu 22.04/24.04 remain supported profiles. No disposable-host
+integration run is claimed for this orchestration change.
 `roles/linux_baseline` supports **Debian 12/13** and **Ubuntu 22.04/24.04**.
 It installs `sudo` and can add named non-root accounts with operator-supplied
 SSH public keys. Added keys are non-exclusive; the role does not remove users,

@@ -15,7 +15,13 @@ class SiteLayoutTest(unittest.TestCase):
         inventory = self.load_yaml("inventories/hosts.yml")
         hosts = inventory["all"]["children"]["lab"]["hosts"]
         self.assertEqual(list(hosts), ["localhost"])
-        self.assertEqual(hosts["localhost"]["ansible_connection"], "local")
+        self.assertEqual(hosts["localhost"], {})
+        self.assertEqual(
+            self.load_yaml("inventories/host_vars/localhost.yml")[
+                "ansible_connection"
+            ],
+            "local",
+        )
 
     def test_site_operations_are_explicit_and_fail_closed(self):
         plays = self.load_yaml("playbooks/site.yml")
@@ -56,6 +62,24 @@ class SiteLayoutTest(unittest.TestCase):
         self.assertEqual(
             self.load_yaml("playbooks/upgrade.yml")[0]["vars"]["k3s_action"],
             "upgrade",
+        )
+
+    def test_configure_runs_preflight_before_host_roles(self):
+        configure = self.load_yaml("playbooks/configure.yml")[0]
+        tasks = configure["pre_tasks"]
+        preflight = next(
+            task for task in tasks
+            if task["name"] == "Validate the target before applying host roles"
+        )
+        self.assertEqual(preflight["ansible.builtin.include_role"]["name"], "preflight")
+
+        preflight_role = self.load_yaml("roles/preflight/tasks/main.yml")
+        self.assertEqual(preflight_role[0]["ansible.builtin.setup"]["gather_subset"], ["min"])
+        self.assertEqual(
+            self.load_yaml("roles/preflight/vars/main.yml")[
+                "preflight_debian_major_versions"
+            ],
+            ["12", "13"],
         )
 
 

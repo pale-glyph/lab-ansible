@@ -42,11 +42,15 @@ timer, and `oidc_preview` for the read-only metadata preview. The legacy
 independently.
 
 Full `site_operation=converge` is intentionally blocked before any mutations
-until the reviewed preflight, firewall ownership and Flux components are
-implemented. The separate `bootstrap.yml` remains fail-closed because fresh
-host provisioning is not part of existing-host adoption. OIDC publication is
-not implemented; `oidc_preview` does not publish. AWS publication is outside
-site host operations and requires independent authorization.
+until the firewall role is separated from the compatibility hardening role and
+the required Flux integration is implemented. The baseline's platform
+preflight is now a separate role; SSH and firewall configuration still share
+the compatibility `safe_host_hardening` role and its existing approval
+controls. The separate `bootstrap.yml` remains
+fail-closed because fresh-host provisioning is not part of existing-host
+adoption. OIDC publication is not implemented; `oidc_preview` does not
+publish. AWS publication is outside site host operations and requires
+independent authorization.
 
 This orchestration relies on the boundaries being established by
 [issue #11](https://github.com/pale-glyph/lab-ansible/issues/11),

@@ -1,0 +1,19 @@
+---
+- name: Gather minimum host facts for platform validation
+  ansible.builtin.setup:
+    gather_subset:
+      - min
+
+- name: Verify the supported Linux distribution and release
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_distribution == 'Debian' and
+        ansible_distribution_major_version in preflight_debian_major_versions) or
+        (ansible_distribution == 'Ubuntu' and
+        ansible_distribution_version in preflight_ubuntu_versions)
+    fail_msg: >-
+      The initial test target is Debian 12. Supported profiles are Debian
+      {{ preflight_debian_major_versions | join('/') }} and Ubuntu
+      {{ preflight_ubuntu_versions | join('/') }}; review and test before
+      adding another release.

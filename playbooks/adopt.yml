@@ -5,5 +5,11 @@
   become: true
   vars:
     k3s_action: adopt
+  pre_tasks:
+    - name: Reject lifecycle overrides that do not match adoption
+      ansible.builtin.assert:
+        that:
+          - k3s_action == 'adopt'
+        fail_msg: This entry point only supports the read-only K3s adoption audit.
   roles:
     - k3s

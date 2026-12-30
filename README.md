@@ -47,14 +47,17 @@ and pass it with `-i`; keep persistent host settings in ignored files such as
 `inventories/group_vars/lab.local.yml`. One-off variables can be provided with
 `-e @/secure/private-vars.yml`. These files are ignored by Git; verify their
 permissions and protect credentials with an approved secret mechanism (for
-example SOPS), never plain public inventory. Extra vars override inventory.
+example SOPS), never plain public inventory. This repository does not automate
+SOPS decryption; see [SOPS and K3s-to-AWS workload identity](docs/sops-and-k3s-aws-identity.md)
+before relying on encrypted inventory. Extra vars override inventory.
 Operation approvals are not persistent host settings: provide them explicitly
 for each reviewed run.
 
 ## Choose an operation
 
-Debian 12 is the initial disposable-test target. The baseline retains support
-for Debian 13 and Ubuntu 22.04/24.04; the [K3s profile](docs/architecture.md)
+Debian 12 is the initial disposable-test target; this change adds no disposable
+host integration evidence. The baseline retains support for Debian 13 and
+Ubuntu 22.04/24.04; the [K3s profile](docs/architecture.md)
 requires a single systemd server, SQLite and private IPv4. Verify the existing
 host independently before assuming compatibility. Rehearse changes and recovery
 on a disposable host first. Production operations require explicit human approval.
@@ -70,7 +73,7 @@ on a disposable host first. Production operations require explicit human approva
 | `upgrade` | Reviewed K3s upgrade only; see [upgrade and recovery](docs/upgrade.md). |
 | `backup` | [Local backup and manual recovery drills](docs/backup.md). Off-host recovery requires separate operator work. |
 | `oidc_preview` | [Trusted local metadata preview](docs/sops-and-k3s-aws-identity.md#oidc-metadata-preview), not publication. |
-| `converge` | Intentionally fails before changes: the preflight, firewall and Flux components required for complete convergence are not implemented. |
+| `converge` | Intentionally fails before changes: a separate firewall role and the required Flux integration are not implemented. |
 | `oidc_publish`, `aws_publish` | Intentionally fail before changes. OIDC publication is unimplemented; AWS publication is independently authorized and is not a host operation. |
 
 For example, after review and with an explicit target:

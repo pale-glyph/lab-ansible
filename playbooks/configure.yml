@@ -13,10 +13,9 @@
           plan, recovery access, and maintenance window, then explicitly set
           lab_configuration_confirmed=true.
 
-    - name: Gather the minimum facts needed for supported-platform checks
-      ansible.builtin.setup:
-        gather_subset:
-          - min
+    - name: Validate the target before applying host roles
+      ansible.builtin.include_role:
+        name: preflight
   tasks:
     - name: Apply baseline packages, administration, time, and update policy
       ansible.builtin.include_role:

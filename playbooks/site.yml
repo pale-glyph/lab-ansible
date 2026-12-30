@@ -19,10 +19,11 @@
         that:
           - false
         fail_msg: >-
-          Full site convergence is unavailable: the reviewed preflight,
-          firewall, and Flux components are not all implemented. Use the
-          dedicated, reviewed operation for an available component; no host
-          changes were made.
+          Full site convergence is unavailable: a dedicated firewall role and
+          the required Flux integration are not implemented. Existing
+          preflight and combined SSH/firewall hardening remain available only
+          through their reviewed compatibility entry points; no host changes
+          were made.
       when: site_operation == 'converge'
 
     - name: Keep OIDC publication closed until an independently reviewed publisher exists
@@ -43,20 +44,26 @@
           operation. No AWS credentials or resources were accessed.
       when: site_operation == 'aws_publish'
 
-- ansible.builtin.import_playbook: configure.yml
+- name: Run the reviewed baseline configuration operation
+  ansible.builtin.import_playbook: configure.yml
   when: site_operation | default('') == 'configure'
 
-- ansible.builtin.import_playbook: discovery.yml
+- name: Run read-only host discovery
+  ansible.builtin.import_playbook: discovery.yml
   when: site_operation | default('') == 'discover'
 
-- ansible.builtin.import_playbook: adopt.yml
+- name: Run the existing K3s adoption audit
+  ansible.builtin.import_playbook: adopt.yml
   when: site_operation | default('') == 'adopt'
 
-- ansible.builtin.import_playbook: upgrade.yml
+- name: Run the reviewed K3s upgrade
+  ansible.builtin.import_playbook: upgrade.yml
   when: site_operation | default('') == 'upgrade'
 
-- ansible.builtin.import_playbook: k3s-backup.yml
+- name: Configure reviewed K3s backups
+  ansible.builtin.import_playbook: k3s-backup.yml
   when: site_operation | default('') == 'backup'
 
-- ansible.builtin.import_playbook: oidc-publish.yml
+- name: Preview trusted local OIDC metadata
+  ansible.builtin.import_playbook: oidc-publish.yml
   when: site_operation | default('') == 'oidc_preview'
