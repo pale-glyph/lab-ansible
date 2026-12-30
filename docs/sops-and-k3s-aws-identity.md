@@ -15,6 +15,8 @@ Preserve the current K3s issuer and workloads until a reviewed migration is
 approved. This work is coordinated with [#1](https://github.com/pale-glyph/lab-ansible/issues/1)
 and [#3](https://github.com/pale-glyph/lab-ansible/issues/3).
 
+Inventory decryption is proposed in [#21](https://github.com/pale-glyph/lab-ansible/issues/21). Keep sensitive values outside Git until the loader and handling procedures are reviewed and tested.
+
 ## Local Ansible SOPS conventions
 
 - Keep ordinary inventory public and non-sensitive. Put secrets in separate
@@ -59,6 +61,42 @@ and [#3](https://github.com/pale-glyph/lab-ansible/issues/3).
   compromise, rotate the SOPS data key and recipients, revoke the compromised
   access, and review Git history and backups. Key deletion or loss of all
   authorized decrypt principals can make committed ciphertext unrecoverable.
+
+### OIDC metadata preview
+
+The K3s role does **not** implement issuer migration. Do not use its normal
+install, adoption or upgrade actions to change the issuer.
+`playbooks/oidc-publish.yml` currently implements **preview only**. It does
+not publish, invalidate caches, restore versions, or verify public HTTPS
+content. Do not treat it as completing the federation prerequisites.
+An authorized human can use it after issuer migration on a supported cluster,
+with local `k3s kubectl` access, a trusted K3s kubeconfig, `ip`, and a
+certificate valid for the reviewed, local endpoint (locally assigned RFC1918 address).
+The required issuer is `https://oidc.paleglyph.com` and the required JWKS URI is
+`https://oidc.paleglyph.com/openid/v1/jwks`. Local API access alone cannot satisfy these checks.
+It fetches discovery and JWKS locally and fails closed unless their exact
+SHA-256 hashes match independently verified, known-good documents. It accepts
+only the reviewed RSA/RS256 discovery and public-key schema; other valid
+cluster configurations require separate review rather than bypassing checks.
+
+Privately validate the known-good documents and their correspondence to the
+intended cluster and signing identity first; merely hashing an unverified
+response does not establish trust. Record their hashes with `sha256sum` on the
+protected copies. In a vars file **outside Git**, set
+`oidc_publish_enabled: true`, `oidc_publish_local_ipv4`, and
+`oidc_publish_expected_discovery_sha256` and
+`oidc_publish_expected_jwks_sha256` to the reviewed values. Then, only after
+approval and isolated testing, run:
+
+```sh
+ansible-playbook playbooks/oidc-publish.yml -e @/secure/private-vars.yml
+```
+
+The role does not print documents or credentials. Keep private inventory,
+kubeconfigs, trust documents and operator records out of Git and CI. A
+successful preview is not permission to publish, restart K3s, or enable AWS
+trust. Follow the separate recovery and testing guidance in the identity
+design.
 
 ## K3s service-account federation evaluation
 
@@ -231,35 +269,7 @@ and investigate before re-enabling trust. S3 version retention is not a
 substitute for a tested independent backup or a cluster signing-key recovery
 plan.
 
-## Ownership and bootstrap order
-
-| Repository | Responsibility |
-| --- | --- |
-| `lab-ansible` | Human-reviewed issuer migration and public metadata publication, preserving existing workloads; local SOPS conventions and operator runbooks. No AWS trust or unattended host change. |
-| `lab-terraform` | Independent HTTPS origin and publisher policy (#47); separately approved KMS key/policy, IAM OIDC provider and tightly scoped role/trust (#37). No K3s workload mutation. |
-| `lab-kubernetes` | Approved Flux `kustomize-controller` service-account projection/configuration and workload SOPS decryption. No host configuration or broad AWS role. |
-
-Proposed order, each step separately reviewed and tested. Existing-host
-discovery and adoption (#11) remain prerequisites; the supported lifecycle
-profile must not be assumed to match the current host. The hosting resources
-in `lab-terraform` #47 do not themselves authorize publication or attach the
-publisher policy. Coordinate Flux bootstrap in `lab-ansible` #14 and workload
-identity consumption in `lab-kubernetes` separately.
-
-1. Agree on the precise issuer, audience, subject, AWS account/role, KMS key,
-   independent hosting, recovery owner, and rollback plan. First establish
-   local Ansible SOPS with administrator-only temporary AWS sessions.
-2. In an isolated K3s environment, verify issuer claims and projected-token
-   rotation, publish and validate discovery/JWKS over HTTPS, and validate the
-   Flux/AWS SDK credential refresh path.
-3. In a non-production AWS account, register the OIDC provider and create the
-   least-privilege role and KMS policy. Test allowed role assumption/decryption,
-   then denied wrong issuer, audience, subject, KMS key, and unrelated AWS
-   actions. Never use production credentials in CI.
-4. Exercise key rotation, endpoint outage, role revocation, and recovery.
-   Only after maintainer approval, plan any live host and Flux migration as a
-   separate change with backup, maintenance window, and rollback steps. Keep
-   existing workloads and issuer unchanged until that approval.
+See [Flux bootstrap order](flux.md) for ownership and dependencies.
 
 ## Fallback if federation is not viable
 
