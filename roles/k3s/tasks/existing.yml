@@ -1,0 +1,108 @@
+---
+- name: Require an existing installation in the supported layout
+  ansible.builtin.assert:
+    that:
+      - k3s_paths.results[0].stat.isreg | default(false)
+      - k3s_paths.results[1].stat.isreg | default(false)
+      - k3s_paths.results[1].stat.pw_name == 'root'
+      - k3s_paths.results[1].stat.mode == '0600'
+      - k3s_paths.results[4].stat.isreg | default(false)
+      - k3s_paths.results[8].stat.isreg | default(false)
+      - "'LoadState=loaded' in k3s_unit.stdout_lines"
+      - "'FragmentPath=/etc/systemd/system/k3s.service' in k3s_unit.stdout_lines"
+      - k3s_existing_state_reviewed | bool
+      - k3s_existing_secrets_migrated | bool
+    fail_msg: Existing installation is not compatible or Secret migration has not been verified.
+
+- name: Read existing configuration and service privately
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /etc/rancher/k3s/config.yaml
+    - /etc/systemd/system/k3s.service
+  register: k3s_existing_files
+  no_log: true
+
+- name: Refuse to replace an unknown configuration or service
+  ansible.builtin.assert:
+    that:
+      - >-
+        (k3s_existing_files.results[0].content | b64decode | from_yaml) ==
+        (lookup('template', 'config.yaml.j2') | from_yaml)
+      - (k3s_existing_files.results[1].content | b64decode) == lookup('template', 'k3s.service.j2')
+    fail_msg: Existing configuration or service differs from the supported profile; no changes made.
+  no_log: true
+
+- name: Check that the existing service is active
+  ansible.builtin.command:
+    argv: [systemctl, is-active, --quiet, k3s.service]
+  register: k3s_service_active
+  changed_when: false
+  failed_when: false
+
+- name: Require an active existing server
+  ansible.builtin.assert:
+    that:
+      - k3s_service_active.rc == 0
+    fail_msg: K3s is not active; investigate manually before adoption or upgrade.
+
+- name: Require an independently verified existing binary before executing it
+  ansible.builtin.assert:
+    that:
+      - >-
+        k3s_paths.results[0].stat.checksum == k3s_binary_sha256[ansible_facts.architecture] or
+        (k3s_action == 'upgrade' and k3s_previous_binary_sha256 is match('^[a-f0-9]{64}$') and
+         k3s_paths.results[0].stat.checksum == k3s_previous_binary_sha256)
+    fail_msg: Existing binary checksum is not approved.
+
+- name: Read installed K3s version
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, --version]
+  register: k3s_installed_version
+  changed_when: false
+
+- name: Validate existing binary and approved upgrade path
+  ansible.builtin.assert:
+    that:
+      - k3s_installed_version.stdout_lines[0] is match('^k3s version v1\.[0-9]+\.[0-9]+\+k3s[0-9]+ ')
+      - >-
+        (k3s_installed_version.stdout_lines[0].split()[2] == k3s_version and
+         k3s_paths.results[0].stat.checksum == k3s_binary_sha256[ansible_facts.architecture])
+        or
+        (k3s_action == 'upgrade' and
+         k3s_previous_binary_sha256 is match('^[a-f0-9]{64}$') and
+         k3s_paths.results[0].stat.checksum == k3s_previous_binary_sha256 and
+         k3s_installed_version.stdout_lines[0].split()[2] is version(k3s_version, '<') and
+         (k3s_installed_version.stdout_lines[0].split()[2].split('.')[1] | int) in [36, 37])
+    fail_msg: Binary is unverified, newer, or outside the supported one-minor upgrade path.
+
+- name: Check Secret encryption status
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, secrets-encrypt, status, --server, "https://{{ k3s_node_ip }}:6443"]
+  register: k3s_encryption_status
+  changed_when: false
+  no_log: true
+
+- name: Require encryption enabled and no rotation in progress
+  ansible.builtin.assert:
+    that:
+      - "'Encryption Status: Enabled' in k3s_encryption_status.stdout"
+      - "'Server Encryption Hashes: All hashes match' in k3s_encryption_status.stdout"
+      - >-
+        'Current Rotation Stage: start' in k3s_encryption_status.stdout or
+        'Current Rotation Stage: reencrypt_finished' in k3s_encryption_status.stdout
+    fail_msg: Encryption is disabled or rotation is incomplete; follow the manual migration runbook.
+
+- name: Inspect cluster membership
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, get, nodes, -o, json]
+  register: k3s_nodes
+  changed_when: false
+  no_log: true
+
+- name: Require exactly the reviewed single server node
+  ansible.builtin.assert:
+    that:
+      - (k3s_nodes.stdout | from_json)['items'] | length == 1
+      - (k3s_nodes.stdout | from_json)['items'][0].metadata.name == k3s_node_name
+    fail_msg: Cluster membership differs from the reviewed single-node profile.

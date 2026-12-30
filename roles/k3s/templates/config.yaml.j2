@@ -1,0 +1,11 @@
+---
+node-name: {{ k3s_node_name | to_json }}
+node-ip: {{ k3s_node_ip | to_json }}
+bind-address: {{ k3s_node_ip | to_json }}
+advertise-address: {{ k3s_node_ip | to_json }}
+cluster-cidr: 10.42.0.0/16
+service-cidr: 10.43.0.0/16
+flannel-backend: vxlan
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+secrets-encryption-provider: aescbc

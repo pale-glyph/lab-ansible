@@ -13,7 +13,7 @@ rebuilds the VPS or automatically deploys on merge.
 Existing-host adoption means first understanding and preserving what is
 already running. Fresh-host provisioning is a separate, future workflow:
 do not apply fresh-host assumptions to this VPS. The bootstrap, configuration,
-and upgrade playbooks intentionally fail until reviewed implementations exist.
+and upgrade entry points do not provision or replace the existing host.
 
 ## Local setup
 
@@ -61,6 +61,158 @@ remain fail-closed placeholders. Configuration implements a conservative
 Linux baseline; it requires `lab_configuration_confirmed=true` and still
 leaves SSH hardening and firewall management disabled unless their individual
 gates and review variables are set.
+
+## K3s lifecycle and operating procedure
+
+`playbooks/k3s.yml` is separate from the baseline and does nothing by default.
+It is **not** approval to change the existing VPS. Its narrow supported profile
+is one Linux systemd server, a local SQLite datastore, and a private IPv4 node
+address. It does not configure Docker, Flux, Traefik, Authentik, OpenBao or
+applications. Fresh installs retain K3s defaults for Flannel/VXLAN, CoreDNS,
+local-path storage, metrics-server, ServiceLB, Traefik and network policy.
+Those bundled components may create listeners and firewall rules, including
+ports 80/443; review them and the eventual lab-kubernetes ownership boundary
+before enabling the role. This role does not install a second ingress
+controller or disable existing bundled components.
+
+The pinned K3s release and SHA-256 digests for x86_64 and aarch64 are in
+`roles/k3s/vars/main.yml`, sourced from the corresponding
+[K3s release](https://github.com/k3s-io/k3s/releases/tag/v1.37.4%2Bk3s1).
+The role downloads the binary directly over HTTPS and verifies the pinned
+digest; it does not execute the installer script. Re-review release support,
+upstream digest, Kubernetes skew, and this role's supported upgrade range
+when updating the pin. The config fixes node name/IP, binds and advertises the
+private address, uses SQLite, Flannel VXLAN, pod CIDR `10.42.0.0/16` and
+service CIDR `10.43.0.0/16`, enables AES-CBC
+Secret encryption and writes the root-owned kubeconfig with mode 0600. It
+does not pass datastore-reset, join, cluster-init, external datastore or
+uninstall flags. Changing the profile of an existing cluster is deliberately
+not automated.
+
+### Access and preflight
+
+An RFC1918 address is not itself a firewall. Before any run, independently
+verify that the address belongs to the intended interface and is reachable
+only by the host and explicitly authorized administrators, including over
+IPv6, provider networking/NAT, and Docker/K3s packet-filter chains. Deny
+untrusted access to TCP 6443 and other control-plane ports using a reviewed
+host/provider firewall or private network; this role neither configures nor
+tests that firewall. Confirm pod-to-API connectivity and all actual Flannel,
+DNS, workload and management traffic on a representative disposable host.
+Ensure the pinned pod/service networks do not overlap with Docker, host or
+other routed networks; verify Flannel's selected interface and routing.
+If the VPS lacks a suitable private address or isolation, do not use this
+profile. AWS federation is not a reason to expose the API. Use a protected
+VPN or SSH access and run `sudo k3s kubectl` on the host; do not publish or
+commit the administrative kubeconfig, tokens or certificates.
+
+Inventory the existing service unit, drop-ins, environment, config fragments,
+datastore, node count, binary origin and version, network, Secrets and
+workloads **privately**. Confirm there is only one server and no agents,
+external datastore, embedded etcd or unreviewed alternate installation.
+Discovery in this repository does not establish these facts. Confirm console
+recovery, disk/memory capacity, registry and image availability, the backup
+and restore procedure below, workload owners, version compatibility and a
+maintenance window. Coordinate with host hardening, backups and workload
+identity; do not run this before their dependencies are reviewed.
+
+In an ignored local vars file, set `k3s_node_name` to the existing node name
+and `k3s_node_ip` to its actual private IPv4 address. Set
+`k3s_review_confirmed`, `k3s_network_review_confirmed`, and
+`k3s_backup_restore_confirmed` to true only after that review. The role
+rejects check mode: it cannot safely preview its live state checks or service
+changes. Test the exact procedure and idempotency on an isolated disposable
+host first; never put host-specific values in this public repository.
+
+* **Adopt**: choose `k3s_action: adopt`, set `k3s_existing_state_reviewed:
+  true` after reviewing local manifests, generated and custom runtime state,
+  systemd manager environment, network, workloads and all other overrides,
+  and, only after verifying that all
+  existing Secrets have been migrated, `k3s_existing_secrets_migrated: true`.
+  This is a read-only compatibility audit, not a conversion. It requires the
+  pinned verified binary, the exact role service unit and equivalent config,
+  active Secret encryption, a single matching node and SQLite. It refuses
+  config fragments, registry overrides, systemd drop-ins and other layouts.
+  A normal installer-created unit may not match. Stop and plan a separate,
+  approved migration rather than editing the live unit to force adoption.
+* **Fresh host only**: choose `k3s_action: install` and
+  `k3s_fresh_host_confirmed: true` after independently confirming *all*
+  prior K3s installations, data and services are absent. Path checks are not
+  exhaustive. The role creates its config/unit, installs the verified
+  binary, starts K3s and verifies API readiness and encryption. Repeating the
+  action validates the existing installation first; set the Secret migration
+  confirmation after checking the new cluster. A partial failed installation
+  requires manual investigation; do not delete data to make a retry pass.
+* **Upgrade**: choose `k3s_action: upgrade`, set
+  `k3s_existing_state_reviewed: true` after the same review, provide the independently
+  verified SHA-256 of the current binary in `k3s_previous_binary_sha256`, and
+  set `k3s_existing_secrets_migrated: true`. Only an older 1.36 or 1.37
+  binary may advance to the pinned 1.37 release; the role refuses downgrades,
+  skipped minors and unknown profiles. The role replaces the binary and
+  restarts K3s, then checks API readiness and encryption. Review the exact
+  upstream release notes and every intervening minor first. It does not drain,
+  back up, or automatically roll back.
+
+After review, the operator runs locally with the chosen private vars file:
+
+```sh
+ansible-playbook playbooks/k3s.yml -e @inventories/lab/host-config.local.yml
+```
+
+### Existing Secrets and key recovery
+
+The role will **not** turn on encryption for an existing cluster or infer
+that old records were rewritten. Follow the
+[K3s encryption migration procedure](https://docs.k3s.io/cli/secrets-encrypt#enable-secrets-encryption-on-an-existing-cluster)
+for the *installed* release after backup and explicit approval. For versions
+supporting the current single-server procedure: check `k3s secrets-encrypt
+status`, run `enable`, add `secrets-encryption` to the existing server config
+and restart, confirm the disabled/start stage, run `rotate-keys`, restart and
+verify enabled/`reencrypt_finished` and matching hashes. On this role's
+private-address profile, append `--server https://<private-node-ip>:6443`
+to each `k3s secrets-encrypt` subcommand. Older versions require their
+version-specific documented procedure; do not improvise or skip stages.
+Confirm old Secrets were rewritten, the API can read them and workloads still
+work without printing secret values. Status `Enabled` alone only proves new
+writes are encrypted. For future key rotation follow the upstream
+[single-server rotation procedure](https://docs.k3s.io/cli/secrets-encrypt#encryption-key-rotation),
+wait for `reencrypt_finished`, verify application reads and capture a new
+recoverable backup before retiring old material. Failed/interrupted rotation
+needs investigation, not forced key deletion.
+
+### Backup, upgrade and restore
+
+Before an approved change, quiesce application writes as needed and stop K3s
+in the maintenance window to obtain a consistent SQLite backup, including
+the entire `/var/lib/rancher/k3s/server/db/` directory and WAL files. Securely
+back up the matching `/var/lib/rancher/k3s/server/token`, server credentials
+including `server/cred/encryption-config.json`, certificates, config, systemd
+unit and the verified old binary; also back up workload volumes and external
+data using application-consistent methods. Token, encryption keys and
+kubeconfig are highly sensitive: encrypt backups, restrict access, test
+retention/recovery, and never commit or print them. The server token is
+required to decrypt bootstrap data. Restart K3s and validate API, Secrets,
+nodes, Docker and applications after backup. Restore-test the entire set on an
+isolated disposable host before proceeding.
+
+For upgrade, schedule downtime for the single control plane; workloads can
+continue running but API and reconciliation are unavailable, and a restart
+or drain can disrupt traffic. Decide with workload owners whether to cordon
+and drain, and ensure adequate capacity; do not assume pods can reschedule on
+a single node. Record current versions, component health and recovery
+checkpoints, run the explicitly selected upgrade, check logs, API readiness,
+node/pod health, encrypted Secret reads, networking and workloads, then
+uncordon if applicable. Stop on any failure.
+
+There is no general in-place downgrade guarantee. If recovery is required,
+isolate the failed host/cluster from clients and external writers, stop K3s,
+and restore the *matching pre-upgrade* SQLite directory, token, credentials,
+configuration, unit, compatible verified binary and workload data together
+using the tested backup procedure. Avoid split brain and reconcile data
+written since the backup with workload owners. Start only after verifying
+permissions and compatibility, then verify the same health checks. A restore
+can lose data since the snapshot and is a separate approved operation; never
+use cluster-reset, uninstall or delete the datastore as a shortcut.
 
 ## Baseline role scope
 

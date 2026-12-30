@@ -1,0 +1,11 @@
+---
+k3s_action: disabled
+k3s_review_confirmed: false
+k3s_fresh_host_confirmed: false
+k3s_backup_restore_confirmed: false
+k3s_network_review_confirmed: false
+k3s_existing_state_reviewed: false
+k3s_existing_secrets_migrated: false
+k3s_node_name: ""
+k3s_node_ip: ""
+k3s_previous_binary_sha256: ""
