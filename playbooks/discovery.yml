@@ -1,0 +1,81 @@
+---
+- name: Read-only host discovery
+  hosts: lab
+  gather_facts: false
+  tasks:
+    - name: Collect a limited local-only summary without remote module files
+      ansible.builtin.raw: |
+        printf '%s\n' 'OS:'
+        if [ -r /etc/os-release ]; then
+          awk -F= '/^(ID|VERSION_ID)=/ {gsub(/"/, "", $2); print $1 "=" $2}' /etc/os-release
+        fi
+        printf 'Kernel: '; uname -r
+        printf '%s\n' 'Selected packages:'
+        for pkg in docker.io docker-ce containerd containerd.io k3s; do
+          if command -v dpkg-query >/dev/null 2>&1; then
+            dpkg-query -W -f='${binary:Package} ${Version}\n' "$pkg" 2>/dev/null || true
+          elif command -v rpm >/dev/null 2>&1; then
+            rpm -q "$pkg" 2>/dev/null | grep -v 'not installed' || true
+          fi
+        done
+        for binary in docker k3s; do
+          if command -v "$binary" >/dev/null 2>&1; then
+            "$binary" --version 2>/dev/null | head -n 1
+          fi
+        done
+        printf '%s\n' 'Service activity:'
+        for service in docker containerd k3s k3s-agent ufw firewalld nftables; do
+          if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$service"; then
+            printf '%s: active\n' "$service"
+          else
+            printf '%s: inactive or unavailable\n' "$service"
+          fi
+        done
+        printf '%s\n' 'Configuration presence (not contents):'
+        for path in /etc/docker/daemon.json /etc/rancher/k3s/config.yaml \
+                    /etc/rancher/k3s/config.yaml.d /etc/rancher/k3s/registries.yaml \
+                    /etc/systemd/system/docker.service.d /etc/systemd/system/k3s.service \
+                    /etc/systemd/system/k3s.service.env; do
+          if [ -e "$path" ]; then
+            printf '%s: present\n' "$path"
+          else
+            printf '%s: not detected (possibly inaccessible)\n' "$path"
+          fi
+        done
+        printf '%s\n' 'Firewall rule counts:'
+        for tool in nft iptables ip6tables; do
+          if command -v "$tool" >/dev/null 2>&1; then
+            if [ "$tool" = nft ]; then
+              rules=$(nft list ruleset 2>/dev/null) || rules=
+            else
+              rules=$("$tool" -S 2>/dev/null) || rules=
+            fi
+            if [ -n "$rules" ]; then
+              count=$(printf '%s\n' "$rules" | awk 'END {print NR}')
+              printf '%s: %s lines\n' "$tool" "$count"
+            else
+              printf '%s: empty or unavailable (possibly insufficient permissions)\n' "$tool"
+            fi
+          else
+            printf '%s: unavailable\n' "$tool"
+          fi
+        done
+        printf '%s\n' 'Filesystem capacity:'
+        for path in / /var/lib/docker /var/lib/rancher/k3s; do
+          if [ -d "$path" ]; then
+            df -PTk "$path" 2>/dev/null | awk -v path="$path" \
+              'NR == 2 {printf "%s: type=%s total_kib=%s available_kib=%s used=%s\n", path, $2, $3, $5, $6}'
+          else
+            printf '%s: not detected (possibly inaccessible)\n' "$path"
+          fi
+        done
+        printf '%s\n' 'Memory (KiB):'
+        awk '/^(MemTotal|MemAvailable):/ {print $1, $2}' /proc/meminfo
+      register: discovery
+      changed_when: false
+      no_log: true
+
+    - name: Show the limited summary locally
+      ansible.builtin.debug:
+        var: discovery.stdout_lines
+      when: not ansible_check_mode

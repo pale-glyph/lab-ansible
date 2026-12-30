@@ -1,0 +1,8 @@
+---
+- name: Bootstrap entry point (not implemented)
+  hosts: lab
+  gather_facts: false
+  tasks:
+    - name: Stop until bootstrap is reviewed and implemented
+      ansible.builtin.fail:
+        msg: Bootstrap is not implemented. Do not use this to provision or adopt a host.
