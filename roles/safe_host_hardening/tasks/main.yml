@@ -1,0 +1,304 @@
+---
+- name: Require verified access before managing SSH
+  ansible.builtin.assert:
+    that:
+      - safe_host_hardening_ssh_access_verified | bool
+      - >-
+        not safe_host_hardening_sshd_disable_root_login | bool or
+        (ansible_user is defined and ansible_user != 'root')
+    fail_msg: >-
+      SSH changes require verified key-based access. Root login cannot be
+      disabled unless ansible_user explicitly names the non-root SSH account.
+  when:
+    - safe_host_hardening_ssh_manage | bool
+
+- name: Verify the SSH drop-in directory is included
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -Eq
+      - '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf([[:space:]]|$)'
+      - /etc/ssh/sshd_config
+  changed_when: false
+  when:
+    - safe_host_hardening_ssh_manage | bool
+
+- name: Stage and validate SSH hardening before reloading
+  when:
+    - safe_host_hardening_ssh_manage | bool
+  block:
+    - name: Install the reviewed SSH drop-in while preserving a backup
+      ansible.builtin.template:
+        src: sshd-lab-baseline.conf.j2
+        dest: "{{ safe_host_hardening_sshd_config_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+        validate: /usr/sbin/sshd -t -f %s
+      register: safe_host_hardening_ssh_dropin
+
+    - name: Validate the effective SSH daemon configuration
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/sshd
+          - -t
+      changed_when: false
+      when:
+        - not ansible_check_mode
+
+    - name: Read effective SSH authentication settings
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/sshd
+          - -T
+      register: safe_host_hardening_sshd_effective_config
+      changed_when: false
+      when:
+        - not ansible_check_mode
+
+    - name: Verify public-key authentication is effective
+      ansible.builtin.assert:
+        that:
+          - >-
+            'pubkeyauthentication yes' in
+            safe_host_hardening_sshd_effective_config.stdout_lines
+      when:
+        - not ansible_check_mode
+
+    - name: Verify password authentication is disabled when requested
+      ansible.builtin.assert:
+        that:
+          - >-
+            'passwordauthentication no' in
+            safe_host_hardening_sshd_effective_config.stdout_lines
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_sshd_disable_password_authentication | bool
+
+    - name: Verify root login is disabled when requested
+      ansible.builtin.assert:
+        that:
+          - >-
+            'permitrootlogin no' in
+            safe_host_hardening_sshd_effective_config.stdout_lines
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_sshd_disable_root_login | bool
+
+    - name: Reload SSH only after effective configuration validation
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_ssh_dropin.changed | bool
+
+    - name: Reset SSH connection before verifying the staged change
+      ansible.builtin.meta: reset_connection
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_ssh_dropin.changed | bool
+
+    - name: Verify the current operator connection can be re-established
+      ansible.builtin.wait_for_connection:
+        delay: 2
+        timeout: 30
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_ssh_dropin.changed | bool
+  rescue:
+    - name: Restore the previous SSH drop-in after a failed staged change
+      ansible.builtin.copy:
+        src: "{{ safe_host_hardening_ssh_dropin.backup_file }}"
+        dest: "{{ safe_host_hardening_sshd_config_path }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - safe_host_hardening_ssh_dropin is defined
+        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
+        - safe_host_hardening_ssh_dropin.backup_file | default('') | length > 0
+
+    - name: Remove only a newly created SSH drop-in after a failed staged change
+      ansible.builtin.file:
+        path: "{{ safe_host_hardening_sshd_config_path }}"
+        state: absent
+      when:
+        - safe_host_hardening_ssh_dropin is defined
+        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
+        - safe_host_hardening_ssh_dropin.backup_file | default('') | length == 0
+
+    - name: Validate the restored SSH daemon configuration
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/sshd
+          - -t
+      changed_when: false
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
+
+    - name: Reload SSH after restoring the previous configuration
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+      when:
+        - not ansible_check_mode
+        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
+
+    - name: Stop after restoring the previous SSH configuration
+      ansible.builtin.fail:
+        msg: >-
+          Staged SSH validation or reconnection failed. The prior drop-in was
+          restored when possible; confirm access from the console before
+          retrying.
+
+- name: Require explicit firewall and recovery review
+  ansible.builtin.assert:
+    that:
+      - safe_host_hardening_firewall_manager_audit_confirmed | bool
+      - safe_host_hardening_firewall_existing_rules_reviewed | bool
+      - safe_host_hardening_firewall_docker_k3s_reviewed | bool
+      - safe_host_hardening_firewall_recovery_access_confirmed | bool
+      - safe_host_hardening_firewall_zone | length > 0
+      - safe_host_hardening_firewall_zone_target in ['DROP', '%%REJECT%%']
+      - safe_host_hardening_firewall_ssh_port | int >= 1
+      - safe_host_hardening_firewall_ssh_port | int <= 65535
+    fail_msg: >-
+      Firewall management requires an audited active firewalld zone, a review
+      of existing service/Docker/K3s rules, and confirmed console recovery.
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Inspect active firewall services before changing firewall rules
+  ansible.builtin.service_facts:
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Check whether UFW is active, including exited oneshot units
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - --quiet
+      - ufw.service
+  register: safe_host_hardening_ufw_status
+  changed_when: false
+  failed_when: false
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Check whether the standalone nftables service is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - --quiet
+      - nftables.service
+  register: safe_host_hardening_nftables_status
+  changed_when: false
+  failed_when: false
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Require firewalld and reject competing firewall managers
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services['firewalld.service'] | default({}) is mapping
+      - (ansible_facts.services['firewalld.service'] | default({})).state | default('stopped') == 'running'
+      - safe_host_hardening_ufw_status.rc != 0
+      - safe_host_hardening_nftables_status.rc != 0
+    fail_msg: >-
+      This role only adds rules to an already-running firewalld instance. It
+      will not install or activate it, or run alongside active UFW/nftables
+      services.
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: List active firewalld zones
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --get-active-zones
+  register: safe_host_hardening_firewall_active_zones
+  changed_when: false
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Verify the reviewed firewalld zone is active
+  ansible.builtin.assert:
+    that:
+      - >-
+        safe_host_hardening_firewall_zone in
+        safe_host_hardening_firewall_active_zones.stdout_lines
+    fail_msg: The configured firewall zone must already be active on a network interface.
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Validate explicitly requested service and K3s ports
+  ansible.builtin.assert:
+    that:
+      - item.port is defined
+      - item.port | int >= 1
+      - item.port | int <= 65535
+      - item.protocol is defined
+      - item.protocol in ['tcp', 'udp']
+    fail_msg: Firewall port entries require a valid port and tcp/udp protocol.
+  loop: >-
+    {{ safe_host_hardening_firewall_service_ports +
+    safe_host_hardening_firewall_k3s_ports }}
+  loop_control:
+    label: "{{ item.port | default('invalid port') }}"
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Add operator SSH access before applying the restrictive zone target
+  ansible.posix.firewalld:
+    zone: "{{ safe_host_hardening_firewall_zone }}"
+    port: "{{ safe_host_hardening_firewall_ssh_port }}/tcp"
+    state: enabled
+    permanent: true
+    immediate: true
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Permit explicitly reviewed service and K3s ports
+  ansible.posix.firewalld:
+    zone: "{{ safe_host_hardening_firewall_zone }}"
+    port: "{{ item.port }}/{{ item.protocol }}"
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: >-
+    {{ safe_host_hardening_firewall_service_ports +
+    safe_host_hardening_firewall_k3s_ports }}
+  loop_control:
+    label: "{{ item.port }}/{{ item.protocol }}"
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Apply the reviewed default-deny target without removing existing rules
+  ansible.posix.firewalld:
+    zone: "{{ safe_host_hardening_firewall_zone }}"
+    target: "{{ safe_host_hardening_firewall_zone_target }}"
+    state: present
+    permanent: true
+    immediate: true
+  when:
+    - safe_host_hardening_firewall_manage | bool
+
+- name: Reset SSH connection before verifying firewall changes
+  ansible.builtin.meta: reset_connection
+  when:
+    - safe_host_hardening_firewall_manage | bool
+    - not ansible_check_mode
+
+- name: Verify the operator connection after firewall changes
+  ansible.builtin.wait_for_connection:
+    delay: 2
+    timeout: 30
+  when:
+    - safe_host_hardening_firewall_manage | bool
+    - not ansible_check_mode

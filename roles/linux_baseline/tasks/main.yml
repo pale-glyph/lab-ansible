@@ -1,0 +1,115 @@
+---
+- name: Verify the supported Linux distribution and release
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_distribution == 'Debian' and
+        ansible_distribution_major_version in ['12', '13']) or
+        (ansible_distribution == 'Ubuntu' and
+        ansible_distribution_version in ['22.04', '24.04'])
+    fail_msg: >-
+      linux_baseline supports Debian 12/13 and Ubuntu 22.04/24.04 only.
+      Review and add support before applying this role to another release.
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name: "{{ linux_baseline_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - linux_baseline_manage_packages | bool
+
+- name: Require an explicitly selected time synchronization service
+  ansible.builtin.assert:
+    that:
+      - linux_baseline_time_sync_service | length > 0
+    fail_msg: >-
+      Select the already-used time synchronization service after discovery.
+      Set the package only if installing that provider is intended.
+  when:
+    - linux_baseline_time_sync_enabled | bool
+
+- name: Install the selected time synchronization package when requested
+  ansible.builtin.apt:
+    name: "{{ linux_baseline_time_sync_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - linux_baseline_time_sync_enabled | bool
+    - linux_baseline_time_sync_package | length > 0
+
+- name: Enable and start time synchronization
+  ansible.builtin.service:
+    name: "{{ linux_baseline_time_sync_service }}"
+    enabled: true
+    state: started
+  when:
+    - linux_baseline_time_sync_enabled | bool
+
+- name: Validate configured administrator accounts
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name | length > 0
+      - item.name != 'root'
+      - item.ssh_public_key is defined
+      - item.ssh_public_key | length > 0
+    fail_msg: Each linux_baseline_admin_users entry needs a name and an SSH public key.
+  loop: "{{ linux_baseline_admin_users }}"
+  loop_control:
+    label: "{{ item.name | default('invalid account') }}"
+
+- name: Create configured non-root administrator accounts
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    state: present
+    create_home: true
+    shell: "{{ item.shell | default('/bin/bash') }}"
+    groups: "{{ item.groups | default(['sudo']) | join(',') }}"
+    append: true
+  loop: "{{ linux_baseline_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Install configured administrator SSH keys without replacing other keys
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ item.ssh_public_key }}"
+    state: present
+    exclusive: false
+  loop: "{{ linux_baseline_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - not ansible_check_mode
+
+- name: Install unattended-upgrades when security updates are enabled
+  ansible.builtin.apt:
+    name: "{{ linux_baseline_security_updates_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - linux_baseline_security_updates_enabled | bool
+
+- name: Configure automatic security update cadence
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - linux_baseline_security_updates_enabled | bool
+
+- name: Restrict unattended upgrades to distribution security origins
+  ansible.builtin.template:
+    src: 52lab-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/52lab-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - linux_baseline_security_updates_enabled | bool

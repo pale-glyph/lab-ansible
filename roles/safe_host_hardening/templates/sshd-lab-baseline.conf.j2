@@ -1,0 +1,7 @@
+PubkeyAuthentication yes
+{% if safe_host_hardening_sshd_disable_password_authentication | bool %}
+PasswordAuthentication no
+{% endif %}
+{% if safe_host_hardening_sshd_disable_root_login | bool %}
+PermitRootLogin no
+{% endif %}

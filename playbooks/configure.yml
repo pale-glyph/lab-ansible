@@ -1,8 +1,29 @@
 ---
-- name: Configuration entry point (not implemented)
+- name: Configure the Linux host baseline
   hosts: lab
   gather_facts: false
+  become: true
+  vars:
+    lab_configuration_confirmed: false
+  pre_tasks:
+    - name: Require explicit approval before host configuration
+      ansible.builtin.assert:
+        that:
+          - lab_configuration_confirmed | bool
+        fail_msg: >-
+          Configuration is disabled by default. Review discovery, the change
+          plan, recovery access, and maintenance window, then explicitly set
+          lab_configuration_confirmed=true.
+
+    - name: Gather the minimum facts needed for supported-platform checks
+      ansible.builtin.setup:
+        gather_subset:
+          - min
   tasks:
-    - name: Stop until configuration is reviewed and implemented
-      ansible.builtin.fail:
-        msg: Host configuration is not implemented. Review discovery and an adoption plan first.
+    - name: Apply baseline packages, administration, time, and update policy
+      ansible.builtin.include_role:
+        name: linux_baseline
+
+    - name: Apply explicitly enabled host hardening
+      ansible.builtin.include_role:
+        name: safe_host_hardening

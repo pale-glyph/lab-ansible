@@ -1,0 +1,19 @@
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Allowed-Origins {
+    "${distro_id}:${distro_codename}-security";
+{% if ansible_distribution == 'Ubuntu' %}
+    "${distro_id}ESMApps:${distro_codename}-apps-security";
+    "${distro_id}ESM:${distro_codename}-infra-security";
+{% endif %}
+};
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+{% if ansible_distribution == 'Debian' %}
+    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+{% else %}
+    "origin=Ubuntu,codename=${distro_codename}-security,label=Ubuntu";
+    "origin=UbuntuESMApps,codename=${distro_codename}-apps-security,label=UbuntuESMApps";
+    "origin=UbuntuESM,codename=${distro_codename}-infra-security,label=UbuntuESM";
+{% endif %}
+};
+Unattended-Upgrade::Automatic-Reboot "false";
