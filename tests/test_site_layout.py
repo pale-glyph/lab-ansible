@@ -72,9 +72,38 @@ class SiteLayoutTest(unittest.TestCase):
             if task["name"] == "Validate the target before applying host roles"
         )
         self.assertEqual(preflight["ansible.builtin.include_role"]["name"], "preflight")
+        ssh_gate = next(
+            task for task in tasks
+            if task["name"] == "Validate SSH hardening approvals before any host changes"
+        )
+        self.assertEqual(
+            ssh_gate["ansible.builtin.include_role"],
+            {"name": "safe_host_hardening", "tasks_from": "validate"},
+        )
+        firewall_gate = next(
+            task for task in tasks
+            if task["name"] == "Keep firewall changes blocked before any host changes"
+        )
+        self.assertEqual(
+            firewall_gate["ansible.builtin.include_role"]["name"], "firewall"
+        )
+        self.assertLess(tasks.index(preflight), tasks.index(ssh_gate))
+        self.assertLess(tasks.index(ssh_gate), tasks.index(firewall_gate))
 
         preflight_role = self.load_yaml("roles/preflight/tasks/main.yml")
-        self.assertEqual(preflight_role[0]["ansible.builtin.setup"]["gather_subset"], ["min"])
+        self.assertEqual(
+            preflight_role[0]["ansible.builtin.include_tasks"],
+            "validate_execution.yml",
+        )
+        self.assertEqual(
+            preflight_role[1]["ansible.builtin.setup"]["gather_subset"], ["min"]
+        )
+        self.assertIn(
+            "ansible_connection | default('') == 'local'",
+            self.load_yaml("roles/preflight/tasks/validate_execution.yml")[0][
+                "ansible.builtin.assert"
+            ]["that"],
+        )
         self.assertEqual(
             self.load_yaml("roles/preflight/vars/main.yml")[
                 "preflight_debian_major_versions"

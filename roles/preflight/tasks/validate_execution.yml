@@ -1,0 +1,8 @@
+---
+- name: Reject remote Ansible execution for host configuration
+  ansible.builtin.assert:
+    that:
+      - ansible_connection | default('') == 'local'
+    fail_msg: >-
+      Host configuration supports local execution on the intended machine only.
+      SSH execution is not implemented or independently tested.

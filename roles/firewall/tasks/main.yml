@@ -1,0 +1,10 @@
+---
+- name: Keep firewall changes disabled until host policy is verified
+  ansible.builtin.assert:
+    that:
+      - not firewall_manage | bool
+    fail_msg: >-
+      Firewall management is intentionally unavailable. First inspect host
+      and provider policy, IPv4/IPv6 rules, and Docker/K3s packet-filter
+      behavior, then implement and test a manager-specific staged change on a
+      disposable host. No firewall changes were made.

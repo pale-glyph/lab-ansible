@@ -1,17 +1,8 @@
 ---
 safe_host_hardening_ssh_manage: false
-safe_host_hardening_ssh_access_verified: false
+safe_host_hardening_ssh_access_tested_from_client: false
+safe_host_hardening_ssh_console_recovery_tested: false
+safe_host_hardening_sshd_access_user: ""
 safe_host_hardening_sshd_disable_password_authentication: false
 safe_host_hardening_sshd_disable_root_login: false
 safe_host_hardening_sshd_config_path: /etc/ssh/sshd_config.d/60-lab-baseline.conf
-
-safe_host_hardening_firewall_manage: false
-safe_host_hardening_firewall_manager_audit_confirmed: false
-safe_host_hardening_firewall_existing_rules_reviewed: false
-safe_host_hardening_firewall_docker_k3s_reviewed: false
-safe_host_hardening_firewall_recovery_access_confirmed: false
-safe_host_hardening_firewall_zone: ""
-safe_host_hardening_firewall_zone_target: DROP
-safe_host_hardening_firewall_ssh_port: "{{ ansible_port | default(22) }}"
-safe_host_hardening_firewall_service_ports: []
-safe_host_hardening_firewall_k3s_ports: []

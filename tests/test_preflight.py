@@ -15,18 +15,22 @@ OTHER = "abcdef0123456789abcdef0123456789"
 
 
 class PreflightTest(unittest.TestCase):
-    def run_preflight(self, uid=0, expected=EXPECTED, observed=EXPECTED):
+    def run_preflight(
+        self, uid=0, expected=EXPECTED, observed=EXPECTED, execution_connection="local"
+    ):
         play = [{
             "hosts": "localhost",
             "gather_facts": False,
             "tasks": [
                 {"ansible.builtin.set_fact": {
                     "ansible_facts": {"effective_user_id": uid},
+                    "ansible_connection": execution_connection,
                     "preflight_expected_machine_id": expected,
                     "preflight_machine_id_file": {
                         "content": base64.b64encode(observed.encode()).decode()
                     },
                 }, "no_log": True},
+                {"ansible.builtin.include_tasks": str(TASKS / "validate_execution.yml")},
                 {"ansible.builtin.include_tasks": str(TASKS / "validate_host.yml")},
                 {"ansible.builtin.include_tasks": str(TASKS / "validate_identity.yml")},
             ],
@@ -57,6 +61,11 @@ class PreflightTest(unittest.TestCase):
         result, output = self.run_preflight(uid=1000)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("requires effective root privileges", output)
+
+    def test_remote_execution_is_rejected(self):
+        result, output = self.run_preflight(execution_connection="ssh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("supports local execution", output)
 
     def test_wrong_identity_is_rejected(self):
         result, output = self.run_preflight(observed=OTHER)

@@ -9,9 +9,11 @@ implemented. `playbooks/bootstrap.yml` remains fail-closed because fresh-host
 provisioning is not implemented. `playbooks/upgrade.yml` now invokes the
 reviewed K3s upgrade path; it does not upgrade the operating system.
 Configuration implements a conservative Linux baseline; it requires
-`lab_configuration_confirmed=true` for each run and leaves SSH hardening and
-firewall management disabled unless their individual gates and review
-variables are set.
+`lab_configuration_confirmed=true` for each run. It supports local execution
+on the intended host only; SSH-based configuration is unsupported. SSH
+hardening is opt-in. Firewall changes are unavailable until actual host and
+provider policy has been inspected and a policy-specific implementation has
+been tested on a disposable host.
 
 ## Baseline role scope
 
@@ -26,12 +28,18 @@ must be readable and regular. A machine ID can be cloned or changed: it only
 helps detect accidental target selection, not authenticate a host. Verify
 the target independently, and resolve missing or mismatched identity manually;
 never regenerate it to pass preflight. Extra vars can override all role inputs.
+Preflight also rejects any Ansible connection other than `local` before it
+gathers host facts. The canonical `localhost` inventory fixture is for
+controller-side validation; set up a protected local inventory and verify
+`--list-hosts` before running on the intended host. The machine ID is a
+mis-targeting check, not an authentication mechanism.
 
 This check applies only to configuration, not discovery or K3s lifecycle and
 backup entry points. It does not verify networking, service state, capacity,
-or recovery readiness; review those independently. Debian 12 is the initial disposable-test target;
-Debian 13 and Ubuntu 22.04/24.04 remain supported profiles. No disposable-host
-integration run is claimed for this orchestration change.
+or recovery readiness; review those independently. Debian 12 is the initial
+disposable-test target; Debian 13 and Ubuntu 22.04/24.04 remain supported
+profiles. No disposable-host integration run is claimed for this orchestration
+change.
 `roles/linux_baseline` supports **Debian 12/13** and **Ubuntu 22.04/24.04**.
 It installs `sudo` and can add named non-root accounts with operator-supplied
 SSH public keys. Added keys are non-exclusive; the role does not remove users,
@@ -52,44 +60,35 @@ origins and does not automatically reboot. Turning the variable off later
 does not remove the policy files or package; removal is a separately reviewed
 change.
 
-`roles/safe_host_hardening` leaves SSH and firewall untouched by default.
-When enabled, SSH only adds a drop-in after checking that the include directory
-is used, validating both the file and effective daemon configuration, and
-checking the Ansible connection after reload. Local execution cannot verify SSH access. Keep an independent SSH session and test a new login before proceeding. The connection check uses the
-configured Ansible account and credentials; it does not prove a different
-account works. OpenSSH uses the first value found, so earlier drop-ins such as
-cloud-init's `50-cloud-init.conf` can prevent later settings from taking
-effect; the role checks effective settings and attempts to restore its prior
-drop-in if validation or reconnection fails. Password authentication and root
-login remain unchanged unless their separate variables are enabled. The
-managed file is backed up by Ansible when replaced.
+`roles/safe_host_hardening` manages SSH only and leaves it untouched by
+default. Before setting `safe_host_hardening_ssh_manage: true`, an operator
+must independently test a new SSH login from a suitable client and test
+console recovery, then set
+`safe_host_hardening_ssh_access_tested_from_client: true` and
+`safe_host_hardening_ssh_console_recovery_tested: true`. These are operator
+attestations, not checks performed by Ansible. A local connection reset or
+ping is not evidence of SSH access, so the role does not perform either.
+OpenSSH settings are validated before reload; if validation fails, the role
+attempts to restore the prior drop-in. A lost session or failed restoration
+can require manual console recovery; there is no automated recovery if the
+host becomes unreachable. Root login remains unchanged unless requested. To
+disable root login, identify the already-tested non-root account in
+`safe_host_hardening_sshd_access_user`. The managed file is backed up when
+replaced.
 
-Firewall management is limited to an already-running **firewalld** instance
-and an already-active zone selected by the operator. It refuses to run with
-active UFW or nftables services, does not install/start a firewall manager,
-and does not delete existing rules. After the operator supplies the current
-SSH port and all required service/K3s ports and confirms review/recovery, it
-adds those permits before setting that zone's target to `DROP` (or explicitly
-`%%REJECT%%`). Firewalld's existing service and port permits remain. Docker
-and K3s may install their own packet-filter rules; this role does not inspect,
-rewrite, or guarantee control over those rules. Do not opt in until the
-operator has verified the selected zone, Docker behavior, K3s server/agent
-topology and flannel/backend requirements, and existing intended services.
-The selected active zone must carry the operator's management traffic. Ports
-are zone-wide; this role does not infer source restrictions. If the
-post-change connection test fails, the firewall changes are not automatically
-reverted; restore the recorded zone target/rules from console access.
-
-The role defaults and supported release checks are the contract; do not copy
-sample K3s ports without matching them to the host's actual configuration.
-For example, declare service/K3s port entries in the private local variables
-file as
-`safe_host_hardening_firewall_k3s_ports: [{port: 6443, protocol: tcp}]`
-only if that port is required and intended for exposure.
-`safe_host_hardening_firewall_ssh_port` defaults to the Ansible connection
-port (or 22); set it explicitly if that is not the daemon's actual operator
-port. Empty service/K3s lists are intentional defaults, not a statement that
-a running workload needs no network access.
+Firewall management is split into the `firewall` role and is deliberately
+unavailable (`firewall_manage: true` fails before changes). The effective
+host and provider firewall policy is unknown, including IPv4/IPv6 behavior
+and interaction with Docker/K3s packet-filter chains. Do not select or enable
+a firewall manager, add rules, flush chains, or set a default-deny policy
+until those policies and required traffic have been inspected and a staged
+allow/rollback plan has been reviewed. In particular, do not expose the K3s
+API publicly. Test allowed and denied access, failed connectivity, console
+recovery, and rollback on a disposable host before implementing or authorizing
+live changes. This remains blocked pending policy discovery coordinated with
+[issue #11](https://github.com/pale-glyph/lab-ansible/issues/11) and disposable
+integration testing. A firewall or provider policy change can cut off access;
+agents and CI do not perform these checks or live changes.
 
 ## K3s configuration
 
