@@ -36,7 +36,7 @@ For the existing VPS, use small reviewed stages:
    the same supported OS release and representative Docker/K3s networking.
    Keep an independent console/provider recovery session available.
 3. Keep private host-specific values in the ignored extra-vars file
-   `inventories/lab/host-config.local.yml`, not in tracked inventory. For
+   `/secure/private-vars.yml`, not in tracked inventory. For
    example, the vars file can include:
 
    ```yaml
@@ -54,11 +54,11 @@ For the existing VPS, use small reviewed stages:
    window:
 
    ```sh
-   ansible-playbook playbooks/configure.yml \
-     -e @inventories/lab/host-config.local.yml \
+   ansible-playbook playbooks/site.yml \
+     -e @/secure/private-vars.yml \
      -e lab_configuration_confirmed=true --check --diff
-   ansible-playbook playbooks/configure.yml \
-     -e @inventories/lab/host-config.local.yml \
+   ansible-playbook playbooks/site.yml \
+     -e @/secure/private-vars.yml \
      -e lab_configuration_confirmed=true
    ```
 
@@ -117,7 +117,7 @@ host, AWS resources, or workloads.
 Review configuration changes locally first:
 
 ```sh
-ansible-playbook playbooks/configure.yml -e @inventories/lab/host-config.local.yml \
+ansible-playbook playbooks/site.yml -e @/secure/private-vars.yml \
   -e lab_configuration_confirmed=true --check --diff
 ```
 

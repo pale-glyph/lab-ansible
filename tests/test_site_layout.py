@@ -23,36 +23,12 @@ class SiteLayoutTest(unittest.TestCase):
             "local",
         )
 
-    def test_site_operations_are_explicit_and_fail_closed(self):
-        plays = self.load_yaml("playbooks/site.yml")
-        validator = plays[0]
-        operation_assertion = validator["tasks"][0]["ansible.builtin.assert"]
-        self.assertIn("site_operation | default('')", operation_assertion["that"][0])
-
-        dispatch = {
-            entry["ansible.builtin.import_playbook"]: entry["when"]
-            for entry in plays[1:]
-        }
-        self.assertEqual(
-            dispatch,
-            {
-                "configure.yml": "site_operation | default('') == 'configure'",
-                "discovery.yml": "site_operation | default('') == 'discover'",
-                "adopt.yml": "site_operation | default('') == 'adopt'",
-                "upgrade.yml": "site_operation | default('') == 'upgrade'",
-                "k3s-backup.yml": "site_operation | default('') == 'backup'",
-                "oidc-publish.yml": "site_operation | default('') == 'oidc_preview'",
-            },
-        )
-        self.assertEqual(
-            validator["tasks"][1]["when"], "site_operation == 'converge'"
-        )
-        self.assertEqual(
-            validator["tasks"][2]["when"], "site_operation == 'oidc_publish'"
-        )
-        self.assertEqual(
-            validator["tasks"][3]["when"], "site_operation == 'aws_publish'"
-        )
+    def test_site_declares_only_baseline_roles(self):
+        site, = self.load_yaml("playbooks/site.yml")
+        self.assertEqual(site["hosts"], "lab")
+        self.assertEqual(site["roles"], ["linux_baseline", "safe_host_hardening"])
+        self.assertIn("site_operation is undefined",
+                      site["pre_tasks"][0]["ansible.builtin.assert"]["that"])
 
     def test_adoption_and_upgrade_select_k3s_lifecycle_actions(self):
         self.assertEqual(
@@ -65,7 +41,7 @@ class SiteLayoutTest(unittest.TestCase):
         )
 
     def test_configure_runs_preflight_before_host_roles(self):
-        configure = self.load_yaml("playbooks/configure.yml")[0]
+        configure = self.load_yaml("playbooks/site.yml")[0]
         tasks = configure["pre_tasks"]
         preflight = next(
             task for task in tasks

@@ -40,9 +40,9 @@ The canonical inventory is [inventories/hosts.yml](inventories/hosts.yml);
 in `inventories/group_vars/lab.yml`, and the fixture's local connection is in
 `inventories/host_vars/localhost.yml`. Verify the selected target with
 `ansible-inventory --graph` and `ansible-playbook ... --list-hosts` before any
-operation. The previous `inventories/lab/hosts.yml` remains available for
-existing commands.
+operation.
 
+Role defaults yield to group settings, then host settings, then extra vars.
 For private host selection, create an ignored `inventories/hosts.local.yml`
 and pass it with `-i`; keep persistent host settings in ignored files such as
 `inventories/host_vars/<host>.local.yml` or
@@ -55,46 +55,28 @@ before relying on encrypted inventory. Extra vars override inventory.
 Operation approvals are not persistent host settings: provide them explicitly
 for each reviewed run.
 
-## Choose an operation
+## Converge a disposable Debian 12 systemd VM
 
-Debian 12 is the initial disposable-test target; this change adds no disposable
-host integration evidence. The baseline retains support for Debian 13 and
-Ubuntu 22.04/24.04; the [K3s profile](docs/architecture.md)
-requires a single systemd server, SQLite and private IPv4. Verify the existing
-host independently before assuming compatibility. Rehearse changes and recovery
-on a disposable host first. Production operations require explicit human approval.
-
-`playbooks/site.yml` is the operation selector. Always provide exactly one
-`site_operation`; it does not select an operation by default:
-
-| `site_operation` | Behavior |
-| --- | --- |
-| `configure` | Existing [Linux baseline and optional hardening](docs/configuration.md); requires explicit `lab_configuration_confirmed=true`. |
-| `discover` | [Read-only discovery and staged adoption](docs/adoption.md). Keep findings private. |
-| `adopt` | Read-only compatibility audit of an existing K3s installation; see [K3s configuration](docs/configuration.md#access-and-preflight). |
-| `upgrade` | Reviewed K3s upgrade only; see [upgrade and recovery](docs/upgrade.md). |
-| `backup` | [Local backup and manual recovery drills](docs/backup.md). Off-host recovery requires separate operator work. |
-| `oidc_preview` | [Trusted local metadata preview](docs/sops-and-k3s-aws-identity.md#oidc-metadata-preview), not publication. |
-| `converge` | Intentionally fails before changes: firewall changes remain blocked pending host/provider policy discovery and testing, and the required Flux integration is not implemented. |
-| `oidc_publish`, `aws_publish` | Intentionally fail before changes. OIDC publication is unimplemented; AWS publication is independently authorized and is not a host operation. |
-
-For example, after review and with an explicit target:
+Run locally inside a fresh VM with sudo, working APT sources and console recovery.
+Verify its machine ID independently and set preflight_expected_machine_id in
+a protected /secure/private-vars.yml. Snapshot before applying. Restore the
+snapshot if interrupted or if access or service checks fail.
 
 ```sh
-ansible-playbook -i inventories/hosts.yml playbooks/site.yml \
-  -e site_operation=discover --list-hosts
-ansible-playbook -i inventories/hosts.yml playbooks/site.yml \
-  -e site_operation=configure -e @inventories/lab/host-config.local.yml \
-  -e lab_configuration_confirmed=true
+ansible-playbook playbooks/site.yml --list-hosts
+ansible-playbook playbooks/site.yml -e @/secure/private-vars.yml -e lab_configuration_confirmed=true --check
+ansible-playbook playbooks/site.yml -e @/secure/private-vars.yml -e lab_configuration_confirmed=true
 ```
 
-For configuration, the protected private vars file must include the
-independently verified `preflight_expected_machine_id`; see
-[configuration preflight](docs/configuration.md#baseline-role-scope).
-The direct playbooks remain as a migration path; `bootstrap.yml` remains
-intentionally fail-closed because fresh-host provisioning is not implemented.
-See the [migration notes](docs/architecture.md#migration-and-implementation-dependencies).
-Flux bootstrap is pending; see [Flux](docs/flux.md).
+Repeat the apply and inspect changed tasks and systemctl --failed.
+Site manages the [baseline and optional SSH](docs/configuration.md).
+It rejects common K3s, Kubernetes and Docker footprints. Custom installations
+require independent inspection. Keep existing hosts on [discovery](docs/adoption.md).
+Run adopt.yml, [upgrade.yml](docs/upgrade.md), [k3s-backup.yml](docs/backup.md)
+and oidc-publish.yml (local preview only) separately under playbooks/.
+Firewall enforcement, cluster adoption writes, issuer migration, independent
+publication and [Flux bootstrap](docs/flux.md) remain open under #29.
+Disposable integration evidence is pending #23.
 
 ## Validation and PR trust
 

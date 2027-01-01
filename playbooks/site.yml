@@ -1,68 +1,60 @@
 ---
-- name: Validate the requested site operation
+- name: Configure the Linux host baseline
   hosts: lab
   gather_facts: false
-  tasks:
-    - name: Require one explicitly selected site operation
+  become: true
+  pre_tasks:
+    - name: Require explicit approval before host configuration
       ansible.builtin.assert:
         that:
-          - site_operation | default('') in
-            ['configure', 'converge', 'discover', 'adopt', 'upgrade',
-             'backup', 'oidc_preview', 'oidc_publish', 'aws_publish']
+          - site_operation is undefined
+          - lab_configuration_confirmed | default(false) | bool
         fail_msg: >-
-          Set site_operation to configure, converge, discover, adopt, upgrade,
-          backup, oidc_preview, oidc_publish, or aws_publish. This playbook
-          never selects an operation implicitly.
+          Configuration is disabled by default. Review discovery, the change
+          plan, recovery access, and maintenance window, then explicitly set
+          lab_configuration_confirmed=true.
 
-    - name: Keep full site convergence closed until all required roles exist
+    - name: Validate the target before applying host roles
+      ansible.builtin.include_role:
+        name: preflight
+
+    - name: Inspect existing cluster and container runtime paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop:
+        - /etc/rancher
+        - /var/lib/rancher
+        - /usr/local/bin/k3s
+        - /etc/systemd/system/k3s.service
+        - /var/lib/docker
+        - /run/docker.sock
+        - /etc/kubernetes
+      register: site_paths
+
+    - name: Inspect installed services
+      ansible.builtin.service_facts:
+
+    - name: Require a disposable Debian 12 baseline target
       ansible.builtin.assert:
         that:
-          - false
-        fail_msg: >-
-          Full site convergence is unavailable: firewall changes remain
-          blocked pending host/provider policy discovery and disposable-host
-          testing, and the required Flux integration is not implemented. No
-          host changes were made.
-      when: site_operation == 'converge'
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_major_version == '12'
+          - ansible_facts.service_mgr == 'systemd'
+          - site_paths.results | selectattr('stat.exists') | list | length == 0
+          - ansible_facts.services | select('match', '^(docker|k3s|kubelet)') | list | length == 0
+        fail_msg: Stop for separate existing-host discovery and adoption review.
 
-    - name: Keep OIDC publication closed until an independently reviewed publisher exists
-      ansible.builtin.assert:
-        that:
-          - false
-        fail_msg: >-
-          OIDC publication is not implemented. Use oidc_preview only to inspect
-          trusted local metadata. No metadata or AWS resources were published.
-      when: site_operation == 'oidc_publish'
+    - name: Validate SSH hardening approvals before any host changes
+      ansible.builtin.include_role:
+        name: safe_host_hardening
+        tasks_from: validate
 
-    - name: Keep AWS publication outside site host operations
-      ansible.builtin.assert:
-        that:
-          - false
-        fail_msg: >-
-          AWS publication is independently authorized and is not a site
-          operation. No AWS credentials or resources were accessed.
-      when: site_operation == 'aws_publish'
-
-- name: Run the reviewed baseline configuration operation
-  ansible.builtin.import_playbook: configure.yml
-  when: site_operation | default('') == 'configure'
-
-- name: Run read-only host discovery
-  ansible.builtin.import_playbook: discovery.yml
-  when: site_operation | default('') == 'discover'
-
-- name: Run the existing K3s adoption audit
-  ansible.builtin.import_playbook: adopt.yml
-  when: site_operation | default('') == 'adopt'
-
-- name: Run the reviewed K3s upgrade
-  ansible.builtin.import_playbook: upgrade.yml
-  when: site_operation | default('') == 'upgrade'
-
-- name: Configure reviewed K3s backups
-  ansible.builtin.import_playbook: k3s-backup.yml
-  when: site_operation | default('') == 'backup'
-
-- name: Preview trusted local OIDC metadata
-  ansible.builtin.import_playbook: oidc-publish.yml
-  when: site_operation | default('') == 'oidc_preview'
+    - name: Keep firewall changes blocked before any host changes
+      ansible.builtin.include_role:
+        name: firewall
+  roles:
+    - linux_baseline
+    - safe_host_hardening

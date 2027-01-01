@@ -31,26 +31,9 @@ coordinates their order and recovery.
 
 ## Migration and implementation dependencies
 
-`playbooks/site.yml` is the new explicit operation selector. Existing direct
-entry points remain supported: use `site_operation=configure` for
-`configure.yml`, `discover` for `discovery.yml`, `adopt` for the K3s
-compatibility audit, `upgrade` for the K3s upgrade, `backup` for the backup
-timer, and `oidc_preview` for the read-only metadata preview. The legacy
-`inventories/lab/hosts.yml` is retained; new local work should use
-`inventories/hosts.yml`, `inventories/group_vars/`, and
-`inventories/host_vars/`. Host changes and approvals must still be reviewed
-independently.
-
-Full `site_operation=converge` is intentionally blocked before any mutations
-until the firewall role is separated from the compatibility hardening role and
-the required Flux integration is implemented. The baseline's platform
-preflight is now a separate role; SSH and firewall configuration still share
-the compatibility `safe_host_hardening` role and its existing approval
-controls. The separate `bootstrap.yml` remains
-fail-closed because fresh-host provisioning is not part of existing-host
-adoption. OIDC publication is not implemented; `oidc_preview` does not
-publish. AWS publication is outside site host operations and requires
-independent authorization.
+Site applies the disposable Linux baseline and optional SSH after preflight.
+Use inventories/hosts.yml and separate maintenance plays as described in
+[the operator guide](../README.md). Existing clusters require separate review.
 
 This orchestration relies on the boundaries being established by
 [issue #11](https://github.com/pale-glyph/lab-ansible/issues/11),

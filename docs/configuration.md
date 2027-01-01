@@ -2,12 +2,8 @@
 
 ## Changes and review
 
-`playbooks/site.yml` selects a reviewed operation with `site_operation`.
-`site_operation=configure` delegates to `playbooks/configure.yml`; full
-`site_operation=converge` remains blocked until its required components are
-implemented. `playbooks/bootstrap.yml` remains fail-closed because fresh-host
-provisioning is not implemented. `playbooks/upgrade.yml` now invokes the
-reviewed K3s upgrade path; it does not upgrade the operating system.
+Use playbooks/site.yml only on disposable Debian 12 VMs without Docker or Kubernetes.
+Use playbooks/upgrade.yml separately for reviewed K3s upgrades.
 Configuration implements a conservative Linux baseline; it requires
 `lab_configuration_confirmed=true` for each run. It supports local execution
 on the intended host only; SSH-based configuration is unsupported. SSH
@@ -159,7 +155,7 @@ host first; never put host-specific values in this public repository.
 After review, the operator runs locally with the chosen private vars file:
 
 ```sh
-ansible-playbook playbooks/k3s.yml -e @inventories/lab/host-config.local.yml
+ansible-playbook playbooks/k3s.yml -e @/secure/private-vars.yml
 ```
 
 ### Existing Secrets and key recovery

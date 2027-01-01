@@ -1,6 +1,6 @@
 # K3s upgrade and rollback
 
-Use `playbooks/site.yml` with `site_operation=upgrade`, or the direct
+Use
 `playbooks/upgrade.yml` entry point, after
 [preflight](configuration.md#access-and-preflight). This operation upgrades
 K3s only; it does not upgrade the operating system.

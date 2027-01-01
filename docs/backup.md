@@ -52,7 +52,7 @@ In the ignored private vars file used for K3s adoption set
 and `k3s_backup_review_confirmed: true`. Run locally:
 
 ```sh
-ansible-playbook playbooks/k3s-backup.yml -e @inventories/lab/host-config.local.yml
+ansible-playbook playbooks/k3s-backup.yml -e @/secure/private-vars.yml
 ```
 
 Default execution does nothing; check mode is rejected when enabled. The
