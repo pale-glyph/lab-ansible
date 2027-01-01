@@ -17,3 +17,41 @@
       {{ preflight_debian_major_versions | join('/') }} and Ubuntu
       {{ preflight_ubuntu_versions | join('/') }}; review and test before
       adding another release.
+
+- name: Validate configuration privilege and expected identity
+  ansible.builtin.include_tasks: validate_host.yml
+
+- name: Inspect the machine identity file
+  ansible.builtin.stat:
+    path: /etc/machine-id
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: preflight_machine_id_stat
+
+- name: Require an existing regular machine identity file
+  ansible.builtin.assert:
+    that:
+      - preflight_machine_id_stat.stat.exists | default(false)
+      - preflight_machine_id_stat.stat.isreg | default(false)
+    fail_msg: >-
+      /etc/machine-id is absent or not a regular file. Stop and independently
+      identify the host; do not generate or replace its machine ID.
+
+- name: Read the machine identity privately
+  block:
+    - name: Read /etc/machine-id
+      ansible.builtin.slurp:
+        src: /etc/machine-id
+      register: preflight_machine_id_file
+      no_log: true
+  rescue:
+    - name: Report an inaccessible machine identity
+      ansible.builtin.fail:
+        msg: >-
+          /etc/machine-id could not be read with the effective privileges.
+          Stop and investigate access before configuration.
+
+- name: Verify the selected host identity
+  ansible.builtin.include_tasks: validate_identity.yml

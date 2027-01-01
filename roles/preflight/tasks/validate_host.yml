@@ -1,0 +1,26 @@
+---
+- name: Require effective root privileges for configuration
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.effective_user_id | default(-1) == 0
+    fail_msg: >-
+      Configuration requires effective root privileges. Verify become access
+      before proceeding; no host configuration has been applied.
+
+- name: Validate the private expected machine identity
+  block:
+    - name: Require a valid expected machine identity
+      ansible.builtin.assert:
+        that:
+          - preflight_expected_machine_id is string
+          - preflight_expected_machine_id | length == 32
+          - preflight_expected_machine_id is match('^[0-9a-f]{32}$')
+          - preflight_expected_machine_id != '00000000000000000000000000000000'
+      no_log: true
+  rescue:
+    - name: Explain the expected identity requirement
+      ansible.builtin.fail:
+        msg: >-
+          Set preflight_expected_machine_id to the independently verified,
+          lowercase 32-character machine ID in a protected private vars file.
+          Do not publish the value.

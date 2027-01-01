@@ -46,7 +46,10 @@ For the existing VPS, use small reviewed stages:
    ```
 
    Use a real public key locally and never commit host details. Review all
-   variables privately.
+   variables privately. Add `preflight_expected_machine_id` from the
+   independently identified host as described in
+   [configuration preflight](configuration.md#baseline-role-scope); do not
+   publish the identity.
 4. Apply only the baseline first, after recording backups and a maintenance
    window:
 

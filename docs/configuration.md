@@ -16,7 +16,20 @@ variables are set.
 ## Baseline role scope
 
 The `preflight` role gathers minimum facts and rejects unsupported platforms
-before configuration. Debian 12 is the initial disposable-test target;
+and non-root effective privileges before configuration. In a protected private
+vars file, set `preflight_expected_machine_id` to the independently verified
+32-character lowercase hexadecimal value from the intended host's
+`/etc/machine-id`. The default is empty and blocks configuration, including
+check mode. The comparison is redacted; do not commit, print or share the
+value, use verbose/debug logging, or pass it on the command line. The file
+must be readable and regular. A machine ID can be cloned or changed: it only
+helps detect accidental target selection, not authenticate a host. Verify
+the target independently, and resolve missing or mismatched identity manually;
+never regenerate it to pass preflight. Extra vars can override all role inputs.
+
+This check applies only to configuration, not discovery or K3s lifecycle and
+backup entry points. It does not verify networking, service state, capacity,
+or recovery readiness; review those independently. Debian 12 is the initial disposable-test target;
 Debian 13 and Ubuntu 22.04/24.04 remain supported profiles. No disposable-host
 integration run is claimed for this orchestration change.
 `roles/linux_baseline` supports **Debian 12/13** and **Ubuntu 22.04/24.04**.
