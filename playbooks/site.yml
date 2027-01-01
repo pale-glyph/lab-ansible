@@ -19,11 +19,10 @@
         that:
           - false
         fail_msg: >-
-          Full site convergence is unavailable: a dedicated firewall role and
-          the required Flux integration are not implemented. Existing
-          preflight and combined SSH/firewall hardening remain available only
-          through their reviewed compatibility entry points; no host changes
-          were made.
+          Full site convergence is unavailable: firewall changes remain
+          blocked pending host/provider policy discovery and disposable-host
+          testing, and the required Flux integration is not implemented. No
+          host changes were made.
       when: site_operation == 'converge'
 
     - name: Keep OIDC publication closed until an independently reviewed publisher exists

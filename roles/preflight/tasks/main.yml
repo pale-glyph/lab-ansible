@@ -1,4 +1,7 @@
 ---
+- name: Require the supported local operator execution model
+  ansible.builtin.include_tasks: validate_execution.yml
+
 - name: Gather minimum host facts for platform validation
   ansible.builtin.setup:
     gather_subset:

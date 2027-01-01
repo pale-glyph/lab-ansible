@@ -26,8 +26,10 @@ python -m pip install -r requirements.txt
 ansible-galaxy collection install -r requirements.yml
 ```
 
-The default inventory targets localhost using Ansible's local connection.
-Run playbooks directly on the intended machine as a minimally privileged user.
+The default inventory is a localhost fixture using Ansible's local connection.
+Configuration supports only local execution directly on the intended machine;
+remote SSH configuration is rejected and is not implemented. Run playbooks
+directly on the intended machine as a minimally privileged user.
 Discovery runs without escalation by default. Use `--become` only when
 authorized and needed for restricted information such as firewall details.
 
@@ -73,7 +75,7 @@ on a disposable host first. Production operations require explicit human approva
 | `upgrade` | Reviewed K3s upgrade only; see [upgrade and recovery](docs/upgrade.md). |
 | `backup` | [Local backup and manual recovery drills](docs/backup.md). Off-host recovery requires separate operator work. |
 | `oidc_preview` | [Trusted local metadata preview](docs/sops-and-k3s-aws-identity.md#oidc-metadata-preview), not publication. |
-| `converge` | Intentionally fails before changes: a separate firewall role and the required Flux integration are not implemented. |
+| `converge` | Intentionally fails before changes: firewall changes remain blocked pending host/provider policy discovery and testing, and the required Flux integration is not implemented. |
 | `oidc_publish`, `aws_publish` | Intentionally fail before changes. OIDC publication is unimplemented; AWS publication is independently authorized and is not a host operation. |
 
 For example, after review and with an explicit target:

@@ -1,0 +1,17 @@
+---
+- name: Require verified access before managing SSH
+  ansible.builtin.assert:
+    that:
+      - safe_host_hardening_ssh_access_tested_from_client | bool
+      - safe_host_hardening_ssh_console_recovery_tested | bool
+      - >-
+        not safe_host_hardening_sshd_disable_root_login | bool or
+        (safe_host_hardening_sshd_access_user is string and
+        safe_host_hardening_sshd_access_user | length > 0 and
+        safe_host_hardening_sshd_access_user != 'root')
+    fail_msg: >-
+      SSH changes require a successful independent client access test and
+      tested console recovery. Disabling root login also requires the tested
+      non-root SSH account in safe_host_hardening_sshd_access_user.
+  when:
+    - safe_host_hardening_ssh_manage | bool
