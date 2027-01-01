@@ -1,0 +1,15 @@
+---
+- name: Compare machine identity without displaying either value
+  block:
+    - name: Require the expected machine identity
+      ansible.builtin.assert:
+        that:
+          - preflight_machine_id_file.content | b64decode | trim == preflight_expected_machine_id
+      no_log: true
+  rescue:
+    - name: Report an unexpected machine identity
+      ansible.builtin.fail:
+        msg: >-
+          The selected host does not match the privately recorded machine
+          identity, or its identity is invalid. Stop and verify the target
+          independently; no host configuration has been applied.

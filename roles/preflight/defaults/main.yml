@@ -1,0 +1,4 @@
+---
+# Private expected /etc/machine-id, as a 32-character lowercase hexadecimal string.
+# Empty by default so configuration cannot proceed without a target identity.
+preflight_expected_machine_id: ""

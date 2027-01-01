@@ -82,10 +82,13 @@ For example, after review and with an explicit target:
 ansible-playbook -i inventories/hosts.yml playbooks/site.yml \
   -e site_operation=discover --list-hosts
 ansible-playbook -i inventories/hosts.yml playbooks/site.yml \
-  -e site_operation=configure \
+  -e site_operation=configure -e @inventories/lab/host-config.local.yml \
   -e lab_configuration_confirmed=true
 ```
 
+For configuration, the protected private vars file must include the
+independently verified `preflight_expected_machine_id`; see
+[configuration preflight](docs/configuration.md#baseline-role-scope).
 The direct playbooks remain as a migration path; `bootstrap.yml` remains
 intentionally fail-closed because fresh-host provisioning is not implemented.
 See the [migration notes](docs/architecture.md#migration-and-implementation-dependencies).
