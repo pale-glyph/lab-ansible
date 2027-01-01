@@ -11,5 +11,13 @@
         that:
           - k3s_action == 'upgrade'
         fail_msg: This entry point only supports the reviewed K3s upgrade action.
-  roles:
-    - k3s
+
+    - name: Verify the installed binary and supported upgrade path
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: inspect
+  tasks:
+    - name: Apply the reviewed upgrade
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: apply

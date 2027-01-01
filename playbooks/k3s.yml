@@ -1,7 +1,0 @@
----
-- name: Manage a reviewed single-server K3s installation
-  hosts: lab
-  gather_facts: false
-  become: true
-  roles:
-    - k3s

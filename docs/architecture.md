@@ -1,6 +1,6 @@
 # K3s architecture and release policy
 
-`playbooks/k3s.yml` is separate from the baseline and does nothing by default.
+Fresh installation uses playbooks/site.yml. Discovery audits existing profiles. Upgrade requires separate maintenance.
 It is **not** approval to change the existing VPS. Its narrow supported profile
 is one Linux systemd server, a local SQLite datastore, and a private IPv4 node
 address. It does not configure Docker, Flux, Traefik, Authentik, OpenBao or

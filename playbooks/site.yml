@@ -1,60 +1,16 @@
 ---
-- name: Configure the Linux host baseline
+- name: Converge the disposable lab host
   hosts: lab
   gather_facts: false
   become: true
-  pre_tasks:
-    - name: Require explicit approval before host configuration
-      ansible.builtin.assert:
-        that:
-          - site_operation is undefined
-          - lab_configuration_confirmed | default(false) | bool
-        fail_msg: >-
-          Configuration is disabled by default. Review discovery, the change
-          plan, recovery access, and maintenance window, then explicitly set
-          lab_configuration_confirmed=true.
+  vars:
+    k3s_action: install
 
-    - name: Validate the target before applying host roles
-      ansible.builtin.include_role:
-        name: preflight
-
-    - name: Inspect existing cluster and container runtime paths
-      ansible.builtin.stat:
-        path: "{{ item }}"
-        get_checksum: false
-        get_mime: false
-        get_attributes: false
-      loop:
-        - /etc/rancher
-        - /var/lib/rancher
-        - /usr/local/bin/k3s
-        - /etc/systemd/system/k3s.service
-        - /var/lib/docker
-        - /run/docker.sock
-        - /etc/kubernetes
-      register: site_paths
-
-    - name: Inspect installed services
-      ansible.builtin.service_facts:
-
-    - name: Require a disposable Debian 12 baseline target
-      ansible.builtin.assert:
-        that:
-          - ansible_facts.distribution == 'Debian'
-          - ansible_facts.distribution_major_version == '12'
-          - ansible_facts.service_mgr == 'systemd'
-          - site_paths.results | selectattr('stat.exists') | list | length == 0
-          - ansible_facts.services | select('match', '^(docker|k3s|kubelet)') | list | length == 0
-        fail_msg: Stop for separate existing-host discovery and adoption review.
-
-    - name: Validate SSH hardening approvals before any host changes
-      ansible.builtin.include_role:
-        name: safe_host_hardening
-        tasks_from: validate
-
-    - name: Keep firewall changes blocked before any host changes
-      ansible.builtin.include_role:
-        name: firewall
   roles:
-    - linux_baseline
-    - safe_host_hardening
+    - preflight
+    - firewall
+    - common
+    - role: ssh
+      when: ssh_manage | bool
+    - role: k3s
+      when: k3s_enabled

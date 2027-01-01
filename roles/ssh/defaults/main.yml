@@ -1,0 +1,8 @@
+---
+ssh_manage: false
+ssh_access_tested_from_client: false
+ssh_console_recovery_tested: false
+ssh_daemon_access_user: ""
+ssh_daemon_disable_password_authentication: false
+ssh_daemon_disable_root_login: false
+ssh_daemon_config_path: /etc/ssh/sshd_config.d/60-lab-baseline.conf

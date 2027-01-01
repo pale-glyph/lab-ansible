@@ -1,7 +1,0 @@
----
-- name: Inspect reviewed K3s OIDC metadata
-  hosts: lab
-  gather_facts: false
-  become: true
-  roles:
-    - oidc_publish

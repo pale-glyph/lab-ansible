@@ -1,0 +1,7 @@
+PubkeyAuthentication yes
+{% if ssh_daemon_disable_password_authentication | bool %}
+PasswordAuthentication no
+{% endif %}
+{% if ssh_daemon_disable_root_login | bool %}
+PermitRootLogin no
+{% endif %}

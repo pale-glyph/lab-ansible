@@ -2,7 +2,7 @@
 
 ## Changes and review
 
-Use playbooks/site.yml only on disposable Debian 12 VMs without Docker or Kubernetes.
+Use playbooks/site.yml only on disposable Debian 12 VMs without Docker. Enable K3s only for a fresh installation or a matching reviewed repeat run.
 Use playbooks/upgrade.yml separately for reviewed K3s upgrades.
 Configuration implements a conservative Linux baseline; it requires
 `lab_configuration_confirmed=true` for each run. It supports local execution
@@ -30,13 +30,12 @@ controller-side validation; set up a protected local inventory and verify
 `--list-hosts` before running on the intended host. The machine ID is a
 mis-targeting check, not an authentication mechanism.
 
-This check applies only to configuration, not discovery or K3s lifecycle and
-backup entry points. It does not verify networking, service state, capacity,
-or recovery readiness; review those independently. Debian 12 is the initial
-disposable-test target; Debian 13 and Ubuntu 22.04/24.04 remain supported
-profiles. No disposable-host integration run is claimed for this orchestration
-change.
-`roles/linux_baseline` supports **Debian 12/13** and **Ubuntu 22.04/24.04**.
+Site requires Debian 12 with systemd. Preflight inspects installed services and
+runtime paths before writes. When K3s is enabled, its profile audit handles
+cluster state. Otherwise preflight rejects existing cluster footprints.
+Verify recovery, network policy and capacity independently. Discovery,
+backup and upgrade have separate prerequisites.
+
 It installs `sudo` and can add named non-root accounts with operator-supplied
 SSH public keys. Added keys are non-exclusive; the role does not remove users,
 keys, packages, services, or existing sudo configuration. Accounts are placed
@@ -45,23 +44,23 @@ normal policy; provide any required become password through Ansible's normal
 interactive or approved secret mechanism, never inventory.
 
 Time synchronization is disabled by default to avoid replacing an existing
-provider: after discovery, set `linux_baseline_time_sync_enabled: true`,
-`linux_baseline_time_sync_service` to the intended service, and set
-`linux_baseline_time_sync_package` only if that package should be installed.
+provider: after discovery, set `common_time_sync_enabled: true`,
+`common_time_sync_service` to the intended service, and set
+`common_time_sync_package` only if that package should be installed.
 Installing a different provider such as chrony may displace
 systemd-timesyncd. Security updates are opt-in
-(`linux_baseline_security_updates_enabled: true`); when
+(`common_security_updates_enabled: true`); when
 enabled, unattended-upgrades is restricted to the distribution's security
 origins and does not automatically reboot. Turning the variable off later
 does not remove the policy files or package; removal is a separately reviewed
 change.
 
-`roles/safe_host_hardening` manages SSH only and leaves it untouched by
-default. Before setting `safe_host_hardening_ssh_manage: true`, an operator
+`roles/ssh` manages SSH only and leaves it untouched by
+default. Before setting `ssh_manage: true`, an operator
 must independently test a new SSH login from a suitable client and test
 console recovery, then set
-`safe_host_hardening_ssh_access_tested_from_client: true` and
-`safe_host_hardening_ssh_console_recovery_tested: true`. These are operator
+`ssh_access_tested_from_client: true` and
+`ssh_console_recovery_tested: true`. These are operator
 attestations, not checks performed by Ansible. A local connection reset or
 ping is not evidence of SSH access, so the role does not perform either.
 OpenSSH settings are validated before reload; if validation fails, the role
@@ -69,7 +68,7 @@ attempts to restore the prior drop-in. A lost session or failed restoration
 can require manual console recovery; there is no automated recovery if the
 host becomes unreachable. Root login remains unchanged unless requested. To
 disable root login, identify the already-tested non-root account in
-`safe_host_hardening_sshd_access_user`. The managed file is backed up when
+`ssh_daemon_access_user`. The managed file is backed up when
 replaced.
 
 Firewall management is split into the `firewall` role and is deliberately
@@ -123,7 +122,7 @@ rejects check mode: it cannot safely preview its live state checks or service
 changes. Test the exact procedure and idempotency on an isolated disposable
 host first; never put host-specific values in this public repository.
 
-* **Adopt**: choose `k3s_action: adopt`, set `k3s_existing_state_reviewed:
+* **Adopt**: run `playbooks/discovery.yml` with `k3s_audit_enabled: true`, set `k3s_existing_state_reviewed:
   true` after reviewing local manifests, generated and custom runtime state,
   systemd manager environment, network, workloads and all other overrides,
   and, only after verifying that all
@@ -134,7 +133,7 @@ host first; never put host-specific values in this public repository.
   config fragments, registry overrides, systemd drop-ins and other layouts.
   A normal installer-created unit may not match. Stop and plan a separate,
   approved migration rather than editing the live unit to force adoption.
-* **Fresh host only**: choose `k3s_action: install` and
+* **Fresh host only**: use `playbooks/site.yml` with `k3s_enabled: true` and
   `k3s_fresh_host_confirmed: true` after independently confirming *all*
   prior K3s installations, data and services are absent. Path checks are not
   exhaustive. The role creates its config/unit, installs the verified
@@ -142,7 +141,7 @@ host first; never put host-specific values in this public repository.
   action validates the existing installation first; set the Secret migration
   confirmation after checking the new cluster. A partial failed installation
   requires manual investigation; do not delete data to make a retry pass.
-* **Upgrade**: choose `k3s_action: upgrade`, set
+* **Upgrade**: run `playbooks/upgrade.yml`, set
   `k3s_existing_state_reviewed: true` after the same review, provide the independently
   verified SHA-256 of the current binary in `k3s_previous_binary_sha256`, and
   set `k3s_existing_secrets_migrated: true`. Only an older 1.36 or 1.37
@@ -152,10 +151,10 @@ host first; never put host-specific values in this public repository.
   upstream release notes and every intervening minor first. It does not drain,
   back up, or automatically roll back.
 
-After review, the operator runs locally with the chosen private vars file:
+For a reviewed fresh installation only, run locally with the private vars file.
 
 ```sh
-ansible-playbook playbooks/k3s.yml -e @/secure/private-vars.yml
+ansible-playbook playbooks/site.yml -e @/secure/private-vars.yml -e lab_configuration_confirmed=true
 ```
 
 ### Existing Secrets and key recovery

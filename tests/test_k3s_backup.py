@@ -42,7 +42,23 @@ class BackupTest(unittest.TestCase):
             EXPECTED={path: hashlib.sha256(path.read_bytes()).hexdigest() for path in self.paths},
             systemctl=self.systemctl,
         )
+        # Resolve absolute profile probes inside the fixture, including broken links.
+        def fixture_path(value):
+            path = Path(value)
+            if path.is_absolute() and not path.is_relative_to(base):
+                return base / path.relative_to("/")
+            return path
+
+        self.program["Path"] = fixture_path
         self.calls = []
+
+    def test_override_blocks_backup_before_stop(self):
+        override = self.tmp.name + "/etc/systemd/system/k3s.service.d"
+        Path(override).mkdir(parents=True)
+        with self.assertRaisesRegex(RuntimeError, "unsupported profile"):
+            self.program["main"]()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.snapshots(), [])
 
     def systemctl(self, *args):
         self.calls.append(args)

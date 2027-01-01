@@ -48,11 +48,11 @@ checkpoint. Coordinate application quiescence and upgrades separately. Ensure
 adequate disk space for at least eight full sets and SQLite's integrity check.
 
 In the ignored private vars file used for K3s adoption set
-`k3s_action: adopt`, the lifecycle review variables, `k3s_backup_enabled: true`
+the lifecycle review variables, `k3s_backup_enabled: true`
 and `k3s_backup_review_confirmed: true`. Run locally:
 
 ```sh
-ansible-playbook playbooks/k3s-backup.yml -e @/secure/private-vars.yml
+ansible-playbook playbooks/backup.yml -e @/secure/private-vars.yml
 ```
 
 Default execution does nothing; check mode is rejected when enabled. The

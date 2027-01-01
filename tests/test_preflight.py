@@ -35,6 +35,9 @@ class PreflightTest(unittest.TestCase):
                 {"ansible.builtin.include_tasks": str(TASKS / "validate_identity.yml")},
             ],
         }]
+        return self.run_play(play)
+
+    def run_play(self, play):
         with tempfile.TemporaryDirectory() as directory:
             playbook = Path(directory) / "preflight.yml"
             playbook.write_text(yaml.safe_dump(play))
@@ -50,6 +53,36 @@ class PreflightTest(unittest.TestCase):
         self.assertNotIn(EXPECTED, output)
         self.assertNotIn(OTHER, output)
         return result, output
+
+    def test_unmanaged_services_and_paths_stop_before_changes(self):
+        defaults = yaml.safe_load((TASKS.parent / "vars/main.yml").read_text())
+        checks = yaml.safe_load((TASKS / "main.yml").read_text())
+        gate = next(task for task in checks
+                    if task["name"] == "Stop for discovery when the host needs adoption")
+        for enabled, service, present, allowed in [
+            (False, "k3s.service", False, False),
+            (True, "docker.service", False, False),
+            (True, "k3s.service", True, False),
+            (True, "k3s.service", False, True),
+        ]:
+            with self.subTest(enabled=enabled, service=service, present=present):
+                result, output = self.run_play([{
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars": {
+                        **defaults,
+                        "k3s_enabled": enabled,
+                        "preflight_paths": {"results": [{"stat": {"exists": present}}]},
+                    },
+                    "tasks": [
+                        {"ansible.builtin.set_fact": {"ansible_facts": {"services": {service: {}}}}},
+                        gate,
+                    ],
+                }])
+                self.assertEqual(result.returncode == 0, allowed, output)
+                self.assertIn("changed=0", output)
+                if not allowed:
+                    self.assertIn("Existing runtime or cluster detected", output)
 
     def test_root_and_matching_identity_are_repeatable_and_unchanged(self):
         for _ in range(2):

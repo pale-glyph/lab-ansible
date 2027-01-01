@@ -1,0 +1,34 @@
+---
+- name: Check baseline input types before package changes
+  ansible.builtin.assert:
+    that:
+      - common_manage_packages is boolean
+      - common_time_sync_enabled is boolean
+      - common_security_updates_enabled is boolean
+      - common_admin_users | type_debug == 'list'
+      - common_packages | type_debug == 'list'
+      - common_packages | reject('string') | list | length == 0
+      - common_packages | reject('match', '^[a-z0-9][a-z0-9+.-]+$') | list | length == 0
+
+- name: Require an explicitly selected time synchronization service
+  ansible.builtin.assert:
+    that:
+      - common_time_sync_service | length > 0
+    fail_msg: >-
+      Select the already-used time synchronization service after discovery.
+      Set the package only if installing that provider is intended.
+  when:
+    - common_time_sync_enabled | bool
+
+- name: Validate configured administrator accounts
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name | length > 0
+      - item.name != 'root'
+      - item.ssh_public_key is defined
+      - item.ssh_public_key | length > 0
+    fail_msg: Each common_admin_users entry needs a name and an SSH public key.
+  loop: "{{ common_admin_users }}"
+  loop_control:
+    label: "{{ item.name | default('invalid account') }}"

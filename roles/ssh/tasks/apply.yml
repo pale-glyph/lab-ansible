@@ -1,7 +1,4 @@
 ---
-- name: Validate SSH hardening approvals
-  ansible.builtin.include_tasks: validate.yml
-
 - name: Verify the SSH drop-in directory is included
   ansible.builtin.command:
     argv:
@@ -10,23 +7,19 @@
       - '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf([[:space:]]|$)'
       - /etc/ssh/sshd_config
   changed_when: false
-  when:
-    - safe_host_hardening_ssh_manage | bool
 
 - name: Stage and validate SSH hardening before reloading
-  when:
-    - safe_host_hardening_ssh_manage | bool
   block:
     - name: Install the reviewed SSH drop-in while preserving a backup
       ansible.builtin.template:
         src: sshd-lab-baseline.conf.j2
-        dest: "{{ safe_host_hardening_sshd_config_path }}"
+        dest: "{{ ssh_daemon_config_path }}"
         owner: root
         group: root
         mode: "0644"
         backup: true
         validate: /usr/sbin/sshd -t -f %s
-      register: safe_host_hardening_ssh_dropin
+      register: ssh_dropin
 
     - name: Validate the effective SSH daemon configuration
       ansible.builtin.command:
@@ -42,7 +35,7 @@
         argv:
           - /usr/sbin/sshd
           - -T
-      register: safe_host_hardening_sshd_effective_config
+      register: ssh_daemon_effective_config
       changed_when: false
       when:
         - not ansible_check_mode
@@ -52,7 +45,7 @@
         that:
           - >-
             'pubkeyauthentication yes' in
-            safe_host_hardening_sshd_effective_config.stdout_lines
+            ssh_daemon_effective_config.stdout_lines
       when:
         - not ansible_check_mode
 
@@ -61,20 +54,20 @@
         that:
           - >-
             'passwordauthentication no' in
-            safe_host_hardening_sshd_effective_config.stdout_lines
+            ssh_daemon_effective_config.stdout_lines
       when:
         - not ansible_check_mode
-        - safe_host_hardening_sshd_disable_password_authentication | bool
+        - ssh_daemon_disable_password_authentication | bool
 
     - name: Verify root login is disabled when requested
       ansible.builtin.assert:
         that:
           - >-
             'permitrootlogin no' in
-            safe_host_hardening_sshd_effective_config.stdout_lines
+            ssh_daemon_effective_config.stdout_lines
       when:
         - not ansible_check_mode
-        - safe_host_hardening_sshd_disable_root_login | bool
+        - ssh_daemon_disable_root_login | bool
 
     - name: Reload SSH only after effective configuration validation
       ansible.builtin.service:
@@ -82,30 +75,30 @@
         state: reloaded
       when:
         - not ansible_check_mode
-        - safe_host_hardening_ssh_dropin.changed | bool
+        - ssh_dropin.changed | bool
 
   rescue:
     - name: Restore the previous SSH drop-in after a failed staged change
       ansible.builtin.copy:
-        src: "{{ safe_host_hardening_ssh_dropin.backup_file }}"
-        dest: "{{ safe_host_hardening_sshd_config_path }}"
+        src: "{{ ssh_dropin.backup_file }}"
+        dest: "{{ ssh_daemon_config_path }}"
         remote_src: true
         owner: root
         group: root
         mode: "0644"
       when:
-        - safe_host_hardening_ssh_dropin is defined
-        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
-        - safe_host_hardening_ssh_dropin.backup_file | default('') | length > 0
+        - ssh_dropin is defined
+        - ssh_dropin.changed | default(false) | bool
+        - ssh_dropin.backup_file | default('') | length > 0
 
     - name: Remove only a newly created SSH drop-in after a failed staged change
       ansible.builtin.file:
-        path: "{{ safe_host_hardening_sshd_config_path }}"
+        path: "{{ ssh_daemon_config_path }}"
         state: absent
       when:
-        - safe_host_hardening_ssh_dropin is defined
-        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
-        - safe_host_hardening_ssh_dropin.backup_file | default('') | length == 0
+        - ssh_dropin is defined
+        - ssh_dropin.changed | default(false) | bool
+        - ssh_dropin.backup_file | default('') | length == 0
 
     - name: Validate the restored SSH daemon configuration
       ansible.builtin.command:
@@ -115,7 +108,7 @@
       changed_when: false
       when:
         - not ansible_check_mode
-        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
+        - ssh_dropin.changed | default(false) | bool
 
     - name: Reload SSH after restoring the previous configuration
       ansible.builtin.service:
@@ -123,7 +116,7 @@
         state: reloaded
       when:
         - not ansible_check_mode
-        - safe_host_hardening_ssh_dropin.changed | default(false) | bool
+        - ssh_dropin.changed | default(false) | bool
 
     - name: Stop after restoring the previous SSH configuration
       ansible.builtin.fail:

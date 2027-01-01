@@ -10,13 +10,18 @@ hosts before any production operation.
 
 ## Structure and inputs
 
+Use site.yml for ordered convergence, discovery.yml for inspection and backup.yml
+for recovery scheduling. Reserve upgrade.yml for reviewed binary replacement.
+Keep inspections read-only and avoid per-role wrappers or operation dispatch.
+
+
 - Keep target selection, operation order and privilege boundaries in
   `playbooks/`. The lab inventory runs on the controller itself. Verify
   `--list-hosts` with synthetic inventory before testing. Coordinate new
   orchestration and inventory interfaces with [#18](https://github.com/pale-glyph/lab-ansible/issues/18).
-- Keep packages and accounts in linux_baseline, access controls in
-  safe_host_hardening, server lifecycle in k3s, backup in k3s_backup and
-  metadata inspection in oidc_publish. Keep recovery procedures in
+- Keep packages and accounts in common, access controls in
+  ssh, server lifecycle in k3s, backup in k3s_backup and
+  metadata inspection in oidc. Keep recovery procedures in
   [backup](docs/backup.md) and [upgrade](docs/upgrade.md).
 - Prefix public inputs with the role name. Document types, units and safe
   defaults in defaults/main.yml. Group and then host settings override role

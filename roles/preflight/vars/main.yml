@@ -1,7 +1,15 @@
 ---
-preflight_debian_major_versions:
-  - "12"
-  - "13"
-preflight_ubuntu_versions:
-  - "22.04"
-  - "24.04"
+preflight_runtime_paths:
+  - /etc/docker
+  - /run/containerd/containerd.sock
+  - /var/lib/docker
+  - /run/docker.sock
+  - /etc/kubernetes
+
+preflight_cluster_paths:
+  - /etc/rancher
+  - /var/lib/rancher
+  - /usr/local/bin/k3s
+  - /etc/systemd/system/k3s.service
+
+preflight_unmanaged_services: "{{ '^(docker|kubelet|k3s-agent)' if k3s_enabled else '^(docker|kubelet|k3s)' }}"

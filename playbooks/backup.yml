@@ -3,6 +3,8 @@
   hosts: lab
   gather_facts: false
   become: true
+  vars:
+    k3s_action: adopt
   tasks:
     - name: Validate and configure the supported SQLite profile
       when: k3s_backup_enabled | default(false) | bool
@@ -18,6 +20,7 @@
         - name: Validate the existing K3s profile
           ansible.builtin.include_role:
             name: k3s
+            tasks_from: inspect
 
         - name: Configure the backup timer
           ansible.builtin.include_role:

@@ -69,14 +69,23 @@ ansible-playbook playbooks/site.yml -e @/secure/private-vars.yml -e lab_configur
 ```
 
 Repeat the apply and inspect changed tasks and systemctl --failed.
-Site manages the [baseline and optional SSH](docs/configuration.md).
-It rejects common K3s, Kubernetes and Docker footprints. Custom installations
-require independent inspection. Keep existing hosts on [discovery](docs/adoption.md).
-Run adopt.yml, [upgrade.yml](docs/upgrade.md), [k3s-backup.yml](docs/backup.md)
-and oidc-publish.yml (local preview only) separately under playbooks/.
+| Playbook | Responsibility |
+| --- | --- |
+| `discovery.yml` | [Inspect privately](docs/adoption.md). Enable an existing-profile audit with `k3s_audit_enabled: true` or [local metadata preview](docs/sops-and-k3s-aws-identity.md) with `oidc_enabled: true`. |
+| `site.yml` | [Baseline, optional SSH and pinned K3s](docs/configuration.md). Set `k3s_enabled: true` only after reviewing the fresh-host requirements. Existing K3s must pass the exact profile audit before baseline writes. |
+| `backup.yml` | [Configure reviewed backups](docs/backup.md). |
+| `upgrade.yml` | [Disruptive maintenance](docs/upgrade.md). Only this play can replace an existing K3s binary. |
+
 Firewall enforcement, cluster adoption writes, issuer migration, independent
 publication and [Flux bootstrap](docs/flux.md) remain open under #29.
 Disposable integration evidence is pending #23.
+
+## Migrating private inputs
+
+Replace linux_baseline_ with common_, safe_host_hardening_ssh with ssh
+(map the old sshd_ suffix to ssh_daemon_), and oidc_publish_ with oidc_. Review the new
+defaults before applying. Site rejects legacy baseline and hardening inputs. Use firewall_manage
+for the separate firewall gate. Playbooks select their own K3s actions. Remove k3s_action from private inputs.
 
 ## Validation and PR trust
 

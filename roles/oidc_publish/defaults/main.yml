@@ -1,6 +1,0 @@
----
-oidc_publish_enabled: false
-oidc_publish_action: preview
-oidc_publish_local_ipv4: ""
-oidc_publish_expected_discovery_sha256: ""
-oidc_publish_expected_jwks_sha256: ""

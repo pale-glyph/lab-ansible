@@ -1,5 +1,7 @@
 ---
-k3s_action: disabled
+k3s_enabled: false
+k3s_audit_enabled: false
+k3s_action: adopt
 k3s_review_confirmed: false
 k3s_fresh_host_confirmed: false
 k3s_backup_restore_confirmed: false

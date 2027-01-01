@@ -1,0 +1,6 @@
+---
+oidc_enabled: false
+oidc_action: preview
+oidc_local_ipv4: ""
+oidc_expected_discovery_sha256: ""
+oidc_expected_jwks_sha256: ""

@@ -66,7 +66,7 @@ Inventory decryption is proposed in [#21](https://github.com/pale-glyph/lab-ansi
 
 The K3s role does **not** implement issuer migration. Do not use its normal
 install, adoption or upgrade actions to change the issuer.
-`playbooks/oidc-publish.yml` currently implements **preview only**. It does
+`playbooks/discovery.yml` currently implements **preview only**. It does
 not publish, invalidate caches, restore versions, or verify public HTTPS
 content. Do not treat it as completing the federation prerequisites.
 An authorized human can use it after issuer migration on a supported cluster,
@@ -83,13 +83,13 @@ Privately validate the known-good documents and their correspondence to the
 intended cluster and signing identity first; merely hashing an unverified
 response does not establish trust. Record their hashes with `sha256sum` on the
 protected copies. In a vars file **outside Git**, set
-`oidc_publish_enabled: true`, `oidc_publish_local_ipv4`, and
-`oidc_publish_expected_discovery_sha256` and
-`oidc_publish_expected_jwks_sha256` to the reviewed values. Then, only after
+`oidc_enabled: true`, `oidc_local_ipv4`, and
+`oidc_expected_discovery_sha256` and
+`oidc_expected_jwks_sha256` to the reviewed values. Then, only after
 approval and isolated testing, run:
 
 ```sh
-ansible-playbook playbooks/oidc-publish.yml -e @/secure/private-vars.yml
+ansible-playbook playbooks/discovery.yml -e @/secure/private-vars.yml
 ```
 
 The role does not print documents or credentials. Keep private inventory,

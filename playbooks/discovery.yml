@@ -79,3 +79,18 @@
       ansible.builtin.debug:
         var: discovery.stdout_lines
       when: not ansible_check_mode
+
+    - name: Audit the reviewed existing K3s profile
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: inspect
+        apply:
+          become: true
+      when: k3s_audit_enabled | default(false) | bool
+
+    - name: Preview independently reviewed local issuer metadata
+      ansible.builtin.include_role:
+        name: oidc
+        apply:
+          become: true
+      when: oidc_enabled | default(false) | bool

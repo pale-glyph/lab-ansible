@@ -23,70 +23,32 @@ class SiteLayoutTest(unittest.TestCase):
             "local",
         )
 
-    def test_site_declares_only_baseline_roles(self):
+    def test_site_checks_access_and_cluster_before_writes(self):
         site, = self.load_yaml("playbooks/site.yml")
         self.assertEqual(site["hosts"], "lab")
-        self.assertEqual(site["roles"], ["linux_baseline", "safe_host_hardening"])
-        self.assertIn("site_operation is undefined",
-                      site["pre_tasks"][0]["ansible.builtin.assert"]["that"])
+        self.assertNotIn("pre_tasks", site)
+        self.assertNotIn("tasks", site)
+        self.assertEqual(site["roles"], [
+            "preflight",
+            "firewall",
+            "common",
+            {"role": "ssh", "when": "ssh_manage | bool"},
+            {"role": "k3s", "when": "k3s_enabled"},
+        ])
+        checks = self.load_yaml("roles/preflight/tasks/main.yml")
+        self.assertIn({"name": "ssh", "tasks_from": "validate"},
+                      [task.get("ansible.builtin.import_role") for task in checks])
+        self.assertIn({"name": "k3s", "tasks_from": "inspect"},
+                      [task.get("ansible.builtin.include_role") for task in checks])
 
-    def test_adoption_and_upgrade_select_k3s_lifecycle_actions(self):
-        self.assertEqual(
-            self.load_yaml("playbooks/adopt.yml")[0]["vars"]["k3s_action"],
-            "adopt",
-        )
-        self.assertEqual(
-            self.load_yaml("playbooks/upgrade.yml")[0]["vars"]["k3s_action"],
-            "upgrade",
-        )
-
-    def test_configure_runs_preflight_before_host_roles(self):
-        configure = self.load_yaml("playbooks/site.yml")[0]
-        tasks = configure["pre_tasks"]
-        preflight = next(
-            task for task in tasks
-            if task["name"] == "Validate the target before applying host roles"
-        )
-        self.assertEqual(preflight["ansible.builtin.include_role"]["name"], "preflight")
-        ssh_gate = next(
-            task for task in tasks
-            if task["name"] == "Validate SSH hardening approvals before any host changes"
-        )
-        self.assertEqual(
-            ssh_gate["ansible.builtin.include_role"],
-            {"name": "safe_host_hardening", "tasks_from": "validate"},
-        )
-        firewall_gate = next(
-            task for task in tasks
-            if task["name"] == "Keep firewall changes blocked before any host changes"
-        )
-        self.assertEqual(
-            firewall_gate["ansible.builtin.include_role"]["name"], "firewall"
-        )
-        self.assertLess(tasks.index(preflight), tasks.index(ssh_gate))
-        self.assertLess(tasks.index(ssh_gate), tasks.index(firewall_gate))
-
-        preflight_role = self.load_yaml("roles/preflight/tasks/main.yml")
-        self.assertEqual(
-            preflight_role[0]["ansible.builtin.include_tasks"],
-            "validate_execution.yml",
-        )
-        self.assertEqual(
-            preflight_role[1]["ansible.builtin.setup"]["gather_subset"], ["min"]
-        )
-        self.assertIn(
-            "ansible_connection | default('') == 'local'",
-            self.load_yaml("roles/preflight/tasks/validate_execution.yml")[0][
-                "ansible.builtin.assert"
-            ]["that"],
-        )
-        self.assertEqual(
-            self.load_yaml("roles/preflight/vars/main.yml")[
-                "preflight_debian_major_versions"
-            ],
-            ["12", "13"],
-        )
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_only_upgrade_can_replace_an_existing_binary(self):
+        self.assertEqual({p.name for p in (ROOT / "playbooks").glob("*.yml")},
+                         {"site.yml", "discovery.yml", "backup.yml", "upgrade.yml"})
+        for entry in ("discovery", "backup"):
+            self.assertNotIn("tasks_from: apply", (ROOT / f"playbooks/{entry}.yml").read_text())
+        approval = self.load_yaml("roles/preflight/tasks/main.yml")[0]
+        self.assertIn("k3s_action == 'install'", approval["ansible.builtin.assert"]["that"])
+        apply, = self.load_yaml("roles/k3s/tasks/main.yml")
+        self.assertIn("not k3s_existing", apply["when"])
+        upgrade, = self.load_yaml("playbooks/upgrade.yml")
+        self.assertEqual(upgrade["tasks"][0]["ansible.builtin.include_role"]["tasks_from"], "apply")

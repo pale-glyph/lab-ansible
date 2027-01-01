@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 
-MODULE = Path(__file__).resolve().parents[1] / "roles/oidc_publish/library/oidc_preview.py"
+MODULE = Path(__file__).resolve().parents[1] / "roles/oidc/library/oidc_preview.py"
 spec = importlib.util.spec_from_file_location("oidc_preview", MODULE)
 preview = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preview)

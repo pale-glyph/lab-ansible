@@ -40,7 +40,7 @@ For the existing VPS, use small reviewed stages:
    example, the vars file can include:
 
    ```yaml
-   linux_baseline_admin_users:
+   common_admin_users:
      - name: operator
        ssh_public_key: "ssh-ed25519 ..."
    ```
@@ -71,38 +71,23 @@ For the existing VPS, use small reviewed stages:
    is a deliberate mutation gate, not a substitute for review.
 5. To stage SSH separately, first verify key-based access as the current
    non-root operator. In the private vars set
-   `safe_host_hardening_ssh_manage: true` and
-   `safe_host_hardening_ssh_access_verified: true`; only set
-   `safe_host_hardening_sshd_disable_password_authentication` or
-   `safe_host_hardening_sshd_disable_root_login` after independently
-   confirming replacement access. Run in a maintenance window with console
-   access. The role tests the current Ansible connection after reload but
-   with localhost this cannot establish SSH reachability. Verify a fresh SSH login independently and retain console recovery.
-6. Only stage firewall management after reviewing every existing allowance
-   and confirming Docker/K3s requirements. In private vars, set
-   `safe_host_hardening_firewall_manage: true`, each of
-   `safe_host_hardening_firewall_manager_audit_confirmed`,
-   `safe_host_hardening_firewall_existing_rules_reviewed`,
-   `safe_host_hardening_firewall_docker_k3s_reviewed`, and
-   `safe_host_hardening_firewall_recovery_access_confirmed` to true; set
-   `safe_host_hardening_firewall_zone` to an already active zone and enumerate
-   all required ports in `safe_host_hardening_firewall_service_ports` and
-   `safe_host_hardening_firewall_k3s_ports`.
-   Include the actual operator SSH port. Re-run check mode, then apply in a
-   maintenance window while keeping console/provider access available.
+   `ssh_manage: true` and
+   `ssh_access_tested_from_client: true` and `ssh_console_recovery_tested: true`.
+   Supply `ssh_daemon_access_user` for the tested non-root account before disabling
+   root login. Verify a fresh SSH login independently after reload.
+6. Keep firewall management disabled pending a tested host and provider policy.
 
 For a **clean host**, first provision a supported OS and establish a verified
 non-root SSH account/key, Python/Ansible connectivity, console recovery, and
 any required firewall manager by a separately reviewed human bootstrap
-procedure. This repository's `playbooks/bootstrap.yml` remains intentionally
-unimplemented: the baseline role does not provision a host, install a
+procedure. The baseline role does not provision a host, install a
 firewall manager, or make assumptions about cloud-init, networking, or K3s.
 Run discovery and use the same staged configuration process only after that
 foundation is verified.
 
 Before any approved mutation, record rollback steps, backup locations,
 recovery access, and a maintenance window. For SSH, use the console to restore
-the previous `sshd_config.d` file from the backup created by the template task
+the previous `ssh_daemon_config.d` file from the backup created by the template task
 (or remove only the newly created role-owned drop-in if none existed), run
 `sshd -t`, and reload SSH. For firewalld, use the console to restore the
 recorded zone target and any changed intended permits; do not flush the

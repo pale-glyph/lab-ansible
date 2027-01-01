@@ -1,4 +1,15 @@
 ---
+- name: Require a reviewed site configuration
+  ansible.builtin.assert:
+    that:
+      - lab_configuration_confirmed | default(false) | bool
+      - k3s_enabled is boolean
+      - k3s_action == 'install'
+      - site_operation is undefined
+      - vars | select('match', '^(linux_baseline_|safe_host_hardening_)') | list | length == 0
+    fail_msg: >-
+      Review site inputs, remove legacy variables and set lab_configuration_confirmed=true after approval.
+
 - name: Require the supported local operator execution model
   ansible.builtin.include_tasks: validate_execution.yml
 
@@ -7,19 +18,12 @@
     gather_subset:
       - min
 
-- name: Verify the supported Linux distribution and release
+- name: Require Debian 12 with systemd
   ansible.builtin.assert:
     that:
-      - >-
-        (ansible_distribution == 'Debian' and
-        ansible_distribution_major_version in preflight_debian_major_versions) or
-        (ansible_distribution == 'Ubuntu' and
-        ansible_distribution_version in preflight_ubuntu_versions)
-    fail_msg: >-
-      The initial test target is Debian 12. Supported profiles are Debian
-      {{ preflight_debian_major_versions | join('/') }} and Ubuntu
-      {{ preflight_ubuntu_versions | join('/') }}; review and test before
-      adding another release.
+      - ansible_facts.distribution == 'Debian'
+      - ansible_facts.distribution_major_version == '12'
+      - ansible_facts.service_mgr == 'systemd'
 
 - name: Validate configuration privilege and expected identity
   ansible.builtin.include_tasks: validate_host.yml
@@ -43,18 +47,40 @@
       identify the host; do not generate or replace its machine ID.
 
 - name: Read the machine identity privately
-  block:
-    - name: Read /etc/machine-id
-      ansible.builtin.slurp:
-        src: /etc/machine-id
-      register: preflight_machine_id_file
-      no_log: true
-  rescue:
-    - name: Report an inaccessible machine identity
-      ansible.builtin.fail:
-        msg: >-
-          /etc/machine-id could not be read with the effective privileges.
-          Stop and investigate access before configuration.
+  ansible.builtin.slurp:
+    src: /etc/machine-id
+  register: preflight_machine_id_file
+  no_log: true
 
 - name: Verify the selected host identity
   ansible.builtin.include_tasks: validate_identity.yml
+
+- name: Inspect installed services
+  ansible.builtin.service_facts:
+
+- name: Check for unmanaged runtime and cluster state
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop: "{{ preflight_runtime_paths + ([] if k3s_enabled else preflight_cluster_paths) }}"
+  register: preflight_paths
+
+- name: Stop for discovery when the host needs adoption
+  ansible.builtin.assert:
+    that:
+      - preflight_paths.results | selectattr('stat.exists') | list | length == 0
+      - ansible_facts.services | select('match', preflight_unmanaged_services) | list | length == 0
+    fail_msg: Existing runtime or cluster detected. Review discovery before adoption.
+
+- name: Verify independent SSH access before baseline changes
+  ansible.builtin.import_role:
+    name: ssh
+    tasks_from: validate
+
+- name: Audit the managed cluster before baseline changes
+  ansible.builtin.include_role:
+    name: k3s
+    tasks_from: inspect
+  when: k3s_enabled

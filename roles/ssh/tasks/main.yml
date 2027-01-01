@@ -1,0 +1,7 @@
+---
+- name: Validate SSH hardening approvals
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Apply reviewed SSH settings
+  ansible.builtin.include_tasks: apply.yml
+  when: ssh_manage | bool
