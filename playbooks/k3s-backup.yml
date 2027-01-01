@@ -3,11 +3,9 @@
   hosts: lab
   gather_facts: false
   become: true
-  vars:
-    k3s_backup_enabled: false
   tasks:
     - name: Validate and configure the supported SQLite profile
-      when: k3s_backup_enabled | bool
+      when: k3s_backup_enabled | default(false) | bool
       block:
         - name: Require explicit backup review and adoption mode
           ansible.builtin.assert:

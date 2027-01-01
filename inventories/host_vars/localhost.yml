@@ -1,0 +1,3 @@
+---
+# Safe local fixture target. Replace only in a private, ignored inventory.
+ansible_connection: local

@@ -2,15 +2,23 @@
 
 ## Changes and review
 
-The separate entry points are `playbooks/bootstrap.yml`,
-`playbooks/configure.yml`, and `playbooks/upgrade.yml`. Bootstrap and upgrade
-remain fail-closed placeholders. Configuration implements a conservative
-Linux baseline; it requires `lab_configuration_confirmed=true` and still
-leaves SSH hardening and firewall management disabled unless their individual
-gates and review variables are set.
+`playbooks/site.yml` selects a reviewed operation with `site_operation`.
+`site_operation=configure` delegates to `playbooks/configure.yml`; full
+`site_operation=converge` remains blocked until its required components are
+implemented. `playbooks/bootstrap.yml` remains fail-closed because fresh-host
+provisioning is not implemented. `playbooks/upgrade.yml` now invokes the
+reviewed K3s upgrade path; it does not upgrade the operating system.
+Configuration implements a conservative Linux baseline; it requires
+`lab_configuration_confirmed=true` for each run and leaves SSH hardening and
+firewall management disabled unless their individual gates and review
+variables are set.
 
 ## Baseline role scope
 
+The `preflight` role gathers minimum facts and rejects unsupported platforms
+before configuration. Debian 12 is the initial disposable-test target;
+Debian 13 and Ubuntu 22.04/24.04 remain supported profiles. No disposable-host
+integration run is claimed for this orchestration change.
 `roles/linux_baseline` supports **Debian 12/13** and **Ubuntu 22.04/24.04**.
 It installs `sudo` and can add named non-root accounts with operator-supplied
 SSH public keys. Added keys are non-exclusive; the role does not remove users,

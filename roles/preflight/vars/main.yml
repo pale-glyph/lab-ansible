@@ -1,0 +1,7 @@
+---
+preflight_debian_major_versions:
+  - "12"
+  - "13"
+preflight_ubuntu_versions:
+  - "22.04"
+  - "24.04"

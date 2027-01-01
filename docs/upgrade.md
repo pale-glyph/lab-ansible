@@ -1,6 +1,9 @@
 # K3s upgrade and rollback
 
-Use the upgrade action in `playbooks/k3s.yml` after [preflight](configuration.md#access-and-preflight). The generic `upgrade.yml` entry point always fails.
+Use `playbooks/site.yml` with `site_operation=upgrade`, or the direct
+`playbooks/upgrade.yml` entry point, after
+[preflight](configuration.md#access-and-preflight). This operation upgrades
+K3s only; it does not upgrade the operating system.
 
 The detailed [backup and recovery procedure](backup.md) is a separate, opt-in operation. It is not enabled by the K3s role and
 does not establish that the current VPS uses SQLite.
