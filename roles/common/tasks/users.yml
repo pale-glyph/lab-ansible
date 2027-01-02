@@ -1,0 +1,24 @@
+---
+# create non-root administrator accounts (with default shell and sudo group)
+- name: Create configured non-root administrator accounts
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    state: present
+    create_home: true
+    shell: "/bin/bash"
+    groups: ["sudo"]
+    append: true
+  loop: "{{ common_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# install SSH keys for configured administrator accounts
+- name: Install configured administrator SSH keys without replacing other keys
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ item.ssh_public_key }}"
+    state: present
+    exclusive: false
+  loop: "{{ common_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"

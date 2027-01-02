@@ -11,6 +11,5 @@
     # - common
     # - firewall
     # - role: ssh
-    #   when: ssh_manage | bool
     # - role: k3s
     #   when: k3s_enabled

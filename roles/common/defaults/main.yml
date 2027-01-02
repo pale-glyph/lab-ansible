@@ -1,13 +1,9 @@
 ---
-common_manage_packages: true
 common_packages:
   - sudo
+  - systemd-timesyncd
+  - unattended-upgrades
 
-common_time_sync_enabled: false
-common_time_sync_package: ""
-common_time_sync_service: ""
-
-common_admin_users: []
-
-common_security_updates_enabled: false
-common_security_updates_package: unattended-upgrades
+common_admin_users:
+  # - name: "admin"
+  #   ssh_public_key: "" # TODO

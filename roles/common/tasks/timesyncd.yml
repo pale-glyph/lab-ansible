@@ -1,0 +1,10 @@
+---
+
+# start and enable time synchronization service (systemd-timesyncd)
+- name: Enable and start time synchronization
+  ansible.builtin.service:
+    name: "systemd-timesyncd"
+    enabled: true
+    state: started
+  when:
+    - common_time_sync_enabled | bool

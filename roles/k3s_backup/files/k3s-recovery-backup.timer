@@ -1,9 +1,0 @@
-[Unit]
-Description=Schedule a local K3s recovery backup
-
-[Timer]
-OnCalendar=*-*-* 03:00:00
-Persistent=false
-
-[Install]
-WantedBy=timers.target

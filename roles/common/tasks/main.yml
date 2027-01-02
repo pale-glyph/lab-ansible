@@ -1,7 +1,13 @@
 ---
+# validate configuration before proceeding with tasks
 - name: Validate baseline inputs
   ansible.builtin.include_tasks: validate.yml
 
+# enable and start time synchronization service if requested
+- name: Include time synchronization tasks
+  ansible.builtin.include_tasks: timesyncd.yml
+
+# install baseline packages if requested (use apt as debian)
 - name: Install baseline packages
   ansible.builtin.apt:
     name: "{{ common_packages }}"
@@ -9,75 +15,12 @@
     update_cache: true
     cache_valid_time: 3600
   when:
-    - common_manage_packages | bool
+    - common_packages | length > 0
+  
+# create non-root administrator accounts (with default shell and sudo group)
+- name: Include user management tasks
+  ansible.builtin.include_tasks: users.yml
 
-- name: Install the selected time synchronization package when requested
-  ansible.builtin.apt:
-    name: "{{ common_time_sync_package }}"
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-  when:
-    - common_time_sync_enabled | bool
-    - common_time_sync_package | length > 0
-
-- name: Enable and start time synchronization
-  ansible.builtin.service:
-    name: "{{ common_time_sync_service }}"
-    enabled: true
-    state: started
-  when:
-    - common_time_sync_enabled | bool
-
-- name: Create configured non-root administrator accounts
-  ansible.builtin.user:
-    name: "{{ item.name }}"
-    state: present
-    create_home: true
-    shell: "{{ item.shell | default('/bin/bash') }}"
-    groups: "{{ item.groups | default(['sudo']) | join(',') }}"
-    append: true
-  loop: "{{ common_admin_users }}"
-  loop_control:
-    label: "{{ item.name }}"
-
-- name: Install configured administrator SSH keys without replacing other keys
-  ansible.posix.authorized_key:
-    user: "{{ item.name }}"
-    key: "{{ item.ssh_public_key }}"
-    state: present
-    exclusive: false
-  loop: "{{ common_admin_users }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when:
-    - not ansible_check_mode
-
-- name: Install unattended-upgrades when security updates are enabled
-  ansible.builtin.apt:
-    name: "{{ common_security_updates_package }}"
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-  when:
-    - common_security_updates_enabled | bool
-
-- name: Configure automatic security update cadence
-  ansible.builtin.template:
-    src: 20auto-upgrades.j2
-    dest: /etc/apt/apt.conf.d/20auto-upgrades
-    owner: root
-    group: root
-    mode: "0644"
-  when:
-    - common_security_updates_enabled | bool
-
-- name: Restrict unattended upgrades to distribution security origins
-  ansible.builtin.template:
-    src: 52lab-unattended-upgrades.j2
-    dest: /etc/apt/apt.conf.d/52lab-unattended-upgrades
-    owner: root
-    group: root
-    mode: "0644"
-  when:
-    - common_security_updates_enabled | bool
+# configure automatic security updates if requested
+- name: Include automatic update tasks
+  ansible.builtin.include_tasks: automatic_update.yml

@@ -1,25 +1,14 @@
 ---
+# validate the packages to install
 - name: Check baseline input types before package changes
   ansible.builtin.assert:
     that:
-      - common_manage_packages is boolean
-      - common_time_sync_enabled is boolean
-      - common_security_updates_enabled is boolean
-      - common_admin_users | type_debug == 'list'
       - common_packages | type_debug == 'list'
       - common_packages | reject('string') | list | length == 0
       - common_packages | reject('match', '^[a-z0-9][a-z0-9+.-]+$') | list | length == 0
+    fail_msg: The common_packages list contains invalid package names.
 
-- name: Require an explicitly selected time synchronization service
-  ansible.builtin.assert:
-    that:
-      - common_time_sync_service | length > 0
-    fail_msg: >-
-      Select the already-used time synchronization service after discovery.
-      Set the package only if installing that provider is intended.
-  when:
-    - common_time_sync_enabled | bool
-
+# validate administrator accounts and that root is not one (as remote root login will be disabled)
 - name: Validate configured administrator accounts
   ansible.builtin.assert:
     that:
