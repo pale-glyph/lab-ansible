@@ -1,3 +1,4 @@
 ---
 # Safe local fixture target. Replace only in a private, ignored inventory.
 ansible_connection: local
+preflight_expected_machine_id: "84224989d0314fc0ad4caa2251609924"

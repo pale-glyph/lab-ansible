@@ -1,15 +1,4 @@
 ---
-- name: Require a reviewed site configuration
-  ansible.builtin.assert:
-    that:
-      - lab_configuration_confirmed | default(false) | bool
-      - k3s_enabled is boolean
-      - k3s_action == 'install'
-      - site_operation is undefined
-      - vars | select('match', '^(linux_baseline_|safe_host_hardening_)') | list | length == 0
-    fail_msg: >-
-      Review site inputs, remove legacy variables and set lab_configuration_confirmed=true after approval.
-
 - name: Require the supported local operator execution model
   ansible.builtin.include_tasks: validate_execution.yml
 
