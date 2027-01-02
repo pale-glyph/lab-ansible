@@ -7,8 +7,8 @@
     k3s_action: install
 
   roles:
-    - preflight
-    # - common
+    # - preflight
+    - common
     # - firewall
     # - role: ssh
     # - role: k3s

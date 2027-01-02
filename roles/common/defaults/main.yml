@@ -4,6 +4,6 @@ common_packages:
   - systemd-timesyncd
   - unattended-upgrades
 
-common_admin_users:
+common_admin_users: []
   # - name: "admin"
   #   ssh_public_key: "" # TODO
